@@ -92,7 +92,8 @@ if [[ ! -d "$PATCH_DIR" ]] || [[ $(ls "$PATCH_DIR"/*.patch 2>/dev/null | wc -l) 
     done
     # 校验：真补丁以 --- a/ 开头，符号链接只有一行路径
     for f in "$PATCH_DIR"/*.patch; do
-        if ! head -1 "$f" | grep -q '^--- '; then
+        # 真补丁含 @@ 或 ---/+++ 头；符号链接只有一行相对路径
+        if ! grep -qE '^(--- |\+\+\+ |diff --git|@@ )' "$f"; then
             warn "$(basename "$f") 内容异常，删除"
             rm -f "$f"
         fi
@@ -126,13 +127,15 @@ if [[ "$ABI" == "arm64-v8a" ]]; then
     log "注入 aarch64 setjmp 替代实现"
     mkdir -p "$WORK/_lib"
     SJ_BASE="https://raw.githubusercontent.com/$TERMUX_PATCH_REPO/$TERMUX_REF/$TERMUX_PATCH_PATH/setjmp-aarch64"
-    for f in setjmp.S private-asm.h private-ldsodefs.h private-sigcontext.h private-stdint.h; do
-        curl -fsSL -H 'User-Agent: RiscVForge' -o "$WORK/_lib/$f" "$SJ_BASE/$f" || true
+    # Termux 目录里实际是 private-bionic_asm.h / private-bionic_asm_arm64.h /
+    # private-bionic_constants.h + setjmp.S。setjmp.S include 的是 "private/bionic_*.h"，
+    # 所以放 private/ 子目录并去掉 private- 前缀。
+    mkdir -p "$WORK/_lib/private"
+    for f in private-bionic_asm.h private-bionic_asm_arm64.h private-bionic_constants.h; do
+        local_out="$WORK/_lib/private/$(echo "$f" | sed 's/^private-//')"
+        curl -fsSL -H 'User-Agent: RiscVForge' -o "$local_out" "$SJ_BASE/$f" || warn "缺 $f"
     done
-    # Termux 里文件名去掉 private- 前缀
-    for f in "$WORK"/_lib/private-*.h; do
-        [[ -f "$f" ]] && mv "$f" "$WORK/_lib/$(basename "$f" | sed 's/^private-//')"
-    done
+    curl -fsSL -H 'User-Agent: RiscVForge' -o "$WORK/_lib/setjmp.S" "$SJ_BASE/setjmp.S" || true
     if [[ -f "$WORK/_lib/setjmp.S" ]]; then
         ( cd "$WORK/_lib" && \
           "$TOOLCHAIN/bin/clang" --target=aarch64-linux-android$API -I. -c setjmp.S -o setjmp.o ) \
@@ -156,8 +159,15 @@ command -v patch >/dev/null || need_pkgs="$need_pkgs patch"
 [[ -f /usr/include/libfdt.h ]] || need_pkgs="$need_pkgs libfdt-dev"
 command -v dtc >/dev/null || need_pkgs="$need_pkgs device-tree-compiler"
 if [[ -n "$need_pkgs" ]]; then
+    log "缺少构建工具:$need_pkgs"
+    # CI 里这些由 workflow 的 apt 步骤装好，脚本内不再尝试（无 sudo 权限）
+    if [[ -n "${CI:-}" ]]; then
+        die "CI 环境缺少依赖，请检查 workflow 的「安装构建依赖」步骤"
+    fi
+    SUDO=""
+    [[ $EUID -ne 0 ]] && command -v sudo >/dev/null && SUDO="sudo"
     log "安装:$need_pkgs"
-    ( apt-get update -qq && apt-get install -y --no-install-recommends $need_pkgs ) \
+    ( $SUDO apt-get update -qq && $SUDO apt-get install -y --no-install-recommends $need_pkgs ) \
       || die "依赖安装失败（非 Debian 系统请手动安装）"
 fi
 
