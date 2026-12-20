@@ -1,0 +1,210 @@
+#!/usr/bin/env bash
+#
+# 为 Android 交叉编译 QEMU 所需的依赖库。
+#
+# 只编 QEMU 必需且必须交叉编译的几个：
+#   - glib      QEMU 核心依赖（必须）
+#   - pixman    像素操作 + VNC（必须）
+#   - libpng    VNC 无损压缩（可选但推荐）
+#   - libjpeg   VNC JPEG 压缩（可选）
+#   - dtc       device tree 编译器（--enable-fdt=system 需要）
+#
+# zlib 用 NDK 自带的。
+#
+# 产物统一装到 $PREFIX，QEMU configure 时用 PKG_CONFIG_PATH 指过去。
+#
+set -euo pipefail
+
+PREFIX="${PREFIX:-$PWD/deps}"
+API="${API:-26}"
+ABI="${ABI:-arm64-v8a}"
+JOBS="${JOBS:-$(nproc)}"
+SRC_DIR="${SRC_DIR:-$PWD/dl}"
+BUILD_DIR="${BUILD_DIR:-$PWD/build}"
+
+log() { printf '\033[1;35m[deps]\033[0m %s\n' "$*"; }
+die() { printf '\033[1;31m[deps] 错误:\033[0m %s\n' "$*" >&2; exit 1; }
+
+[[ -n "${ANDROID_NDK:-}" ]] || die "请设置 ANDROID_NDK"
+TOOLCHAIN="$ANDROID_NDK/toolchains/llvm/prebuilt/linux-x86_64"
+[[ -d "$TOOLCHAIN" ]] || die "NDK toolchain 不存在: $TOOLCHAIN"
+
+case "$ABI" in
+    arm64-v8a)  TRIPLE=aarch64-linux-android ;;
+    armeabi-v7a) TRIPLE=armv7a-linux-androideabi ;;
+    x86_64)     TRIPLE=x86_64-linux-android ;;
+    *) die "不支持的 ABI: $ABI" ;;
+esac
+
+export CC="$TOOLCHAIN/bin/clang"
+export CXX="$TOOLCHAIN/bin/clang++"
+export AR="$TOOLCHAIN/bin/llvm-ar"
+export RANLIB="$TOOLCHAIN/bin/llvm-ranlib"
+export STRIP="$TOOLCHAIN/bin/llvm-strip"
+export NM="$TOOLCHAIN/bin/llvm-nm"
+export CFLAGS="--target=$TRIPLE$API --sysroot=$TOOLCHAIN/sysroot -O2 -fPIC"
+export CXXFLAGS="$CFLAGS"
+export LDFLAGS="--target=$TRIPLE$API --sysroot=$TOOLCHAIN/sysroot"
+export PKG_CONFIG_PATH="$PREFIX/lib/pkgconfig:$PREFIX/share/pkgconfig"
+
+mkdir -p "$PREFIX" "$SRC_DIR" "$BUILD_DIR"
+log "PREFIX=$PREFIX  API=$API  ABI=$ABI"
+
+fetch() {
+    local url="$1" out="$2"
+    [[ -f "$SRC_DIR/$out" ]] || {
+        log "下载 $out"
+        curl -fL --retry 5 --retry-delay 3 -o "$SRC_DIR/$out" "$url"
+    }
+}
+
+# ---------------------------------------------------------------- dtc
+build_dtc() {
+    local ver=1.7.0
+    local tarball="dtc-$ver.tar.xz"
+    [[ -f "$PREFIX/lib/libfdt.a" ]] && { log "dtc 已存在，跳过"; return; }
+    fetch "https://www.kernel.org/pub/software/utils/dtc/$tarball" "$tarball"
+    local b="$BUILD_DIR/dtc"; rm -rf "$b"; mkdir -p "$b"
+    tar xf "$SRC_DIR/$tarball" -C "$b" --strip-components=1
+    ( cd "$b"
+      make -j"$JOBS" NO_PYTHON=1 NO_YAML=1 \
+           CC="$CC" AR="$AR" \
+           CFLAGS="$CFLAGS -I$PREFIX/include" \
+           LDFLAGS="$LDFLAGS -L$PREFIX/lib" \
+           PREFIX="$PREFIX" install-lib install-includes >/dev/null
+    )
+    log "dtc 完成"
+}
+
+# ---------------------------------------------------------------- pixman
+build_pixman() {
+    local ver=0.42.2
+    local tarball="pixman-$ver.tar.gz"
+    [[ -f "$PREFIX/lib/libpixman-1.a" ]] && { log "pixman 已存在，跳过"; return; }
+    fetch "https://cairographics.org/releases/$tarball" "$tarball"
+    local b="$BUILD_DIR/pixman"; rm -rf "$b"; mkdir -p "$b"
+    tar xf "$SRC_DIR/$tarball" -C "$b" --strip-components=1
+    ( cd "$b"
+      ./configure --host="$TRIPLE" --prefix="$PREFIX" \
+        --disable-shared --enable-static \
+        --disable-libpng --disable-gtk --disable-openmp \
+        --disable-mmx --disable-sse2 --disable-ssse3 --disable-vmx \
+        >/dev/null
+      make -j"$JOBS" >/dev/null && make install >/dev/null
+    )
+    log "pixman 完成"
+}
+
+# ---------------------------------------------------------------- libpng
+build_libpng() {
+    local ver=1.6.43
+    local tarball="libpng-$ver.tar.gz"
+    [[ -f "$PREFIX/lib/libpng16.a" ]] && { log "libpng 已存在，跳过"; return; }
+    fetch "https://download.sourceforge.net/libpng/$tarball" "$tarball"
+    local b="$BUILD_DIR/libpng"; rm -rf "$b"; mkdir -p "$b"
+    tar xf "$SRC_DIR/$tarball" -C "$b" --strip-components=1
+    ( cd "$b"
+      ./configure --host="$TRIPLE" --prefix="$PREFIX" \
+        --disable-shared --enable-static --disable-tools \
+        >/dev/null
+      make -j"$JOBS" >/dev/null && make install >/dev/null
+    )
+    log "libpng 完成"
+}
+
+# ---------------------------------------------------------------- libjpeg-turbo
+build_jpeg() {
+    local ver=3.0.4
+    local tarball="libjpeg-turbo-$ver.tar.gz"
+    [[ -f "$PREFIX/lib/libjpeg.a" ]] && { log "libjpeg 已存在，跳过"; return; }
+    fetch "https://github.com/libjpeg-turbo/libjpeg-turbo/releases/download/$ver/$tarball" "$tarball"
+    local b="$BUILD_DIR/jpeg"; rm -rf "$b"; mkdir -p "$b"
+    tar xf "$SRC_DIR/$tarball" -C "$b" --strip-components=1
+    ( cd "$b"
+      cmake -B out -G Ninja \
+        -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK/build/cmake/android.toolchain.cmake" \
+        -DANDROID_ABI="$ABI" -DANDROID_PLATFORM="android-$API" \
+        -DCMAKE_INSTALL_PREFIX="$PREFIX" \
+        -DENABLE_SHARED=OFF -DENABLE_STATIC=ON \
+        -DWITH_TURBOJPEG=OFF -DWITH_JAVA=OFF -DWITH_12BIT=OFF \
+        >/dev/null
+      cmake --build out -j"$JOBS" >/dev/null
+      cmake --install out >/dev/null
+    )
+    log "libjpeg 完成"
+}
+
+# ---------------------------------------------------------------- glib
+# glib 最麻烦：需要先跑一次宿主编译生成 glib-genmarshal 等工具。
+build_glib() {
+    local ver=2.80.0
+    local tarball="glib-$ver.tar.xz"
+    [[ -f "$PREFIX/lib/libglib-2.0.a" ]] && { log "glib 已存在，跳过"; return; }
+    fetch "https://download.gnome.org/sources/glib/2.80/$tarball" "$tarball"
+    local b="$BUILD_DIR/glib"; rm -rf "$b"; mkdir -p "$b"
+    tar xf "$SRC_DIR/$tarball" -C "$b" --strip-components=1
+
+    # 宿主版本的工具
+    local hostb="$BUILD_DIR/glib-host"; rm -rf "$hostb"; mkdir -p "$hostb"
+    ( cd "$hostb"
+      meson setup . "$b" --prefix="$hostb/inst" \
+        -Dtests=false -Dglib_debug=disabled >/dev/null 2>&1 || \
+      meson setup . "$b" --prefix="$hostb/inst" -Dtests=false >/dev/null
+      ninja -j"$JOBS" >/dev/null
+      ninja install >/dev/null
+    )
+
+    cat > "$b/android-cross.txt" <<EOF
+[binaries]
+c = '$CC'
+cpp = '$CXX'
+ar = '$AR'
+strip = '$STRIP'
+pkgconfig = 'pkg-config'
+
+[host_machine]
+system = 'android'
+cpu_family = 'aarch64'
+cpu = 'aarch64'
+endian = 'little'
+
+[properties]
+needs_exe_wrapper = true
+
+[built-in options]
+c_args = ['--target=$TRIPLE$API', '--sysroot=$TOOLCHAIN/sysroot', '-O2', '-fPIC']
+c_link_args = ['--target=$TRIPLE$API', '--sysroot=$TOOLCHAIN/sysroot']
+EOF
+
+    local ob="$BUILD_DIR/glib-out"; rm -rf "$ob"; mkdir -p "$ob"
+    ( cd "$ob"
+      meson setup . "$b" --cross-file="$b/android-cross.txt" \
+        --prefix="$PREFIX" --default-library=static \
+        -Dtests=false -Dglib_debug=disabled \
+        -Dselinux=disabled -Dlibmount=disabled -Dman=false \
+        >/dev/null
+      ninja -j"$JOBS" >/dev/null
+      ninja install >/dev/null
+    )
+    log "glib 完成"
+}
+
+# ---------------------------------------------------------------- 主流程
+case "${1:-all}" in
+    dtc)    build_dtc ;;
+    pixman) build_pixman ;;
+    png)    build_libpng ;;
+    jpeg)   build_jpeg ;;
+    glib)   build_glib ;;
+    all)
+        build_dtc
+        build_pixman
+        build_libpng
+        build_jpeg
+        build_glib
+        ;;
+    *) die "未知目标: $1" ;;
+esac
+
+log "依赖就绪，PREFIX=$PREFIX"
+ls "$PREFIX/lib"/*.a 2>/dev/null | head -10 || true
