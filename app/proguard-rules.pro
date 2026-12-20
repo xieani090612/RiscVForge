@@ -1,0 +1,2 @@
+-keep class dev.riscvforge.app.** { *; }
+-keepattributes *Annotation*
