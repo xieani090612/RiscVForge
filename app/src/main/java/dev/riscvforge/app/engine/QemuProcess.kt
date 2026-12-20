@@ -34,7 +34,7 @@ data class RunConfig(
 
     // 音频
     val audioEnabled: Boolean = false,
-    val audioFifoPath: String = "",
+    val audioPath: String = "",          // wav 输出路径，空则由运行时自动分配
 
     // 串口
     val serialToStdout: Boolean = true,
@@ -85,6 +85,9 @@ class QemuProcess(private val context: Context) {
 
     private var sessionDir: File? = null
     private var logFile: File? = null
+    /** 本次运行的音频输出文件（若启用）。 */
+    var audioFile: File? = null
+        private set
     private var startedAt = 0L
     private var readerThread: Thread? = null
 
@@ -114,9 +117,10 @@ class QemuProcess(private val context: Context) {
             cmd += listOf("-display", "none")
         }
 
-        // 音频：wav 后端写 FIFO，App 端读 FIFO 播放
-        if (cfg.audioEnabled && cfg.audioFifoPath.isNotBlank()) {
-            cmd += listOf("-audiodev", "wav,id=snd0,path=${cfg.audioFifoPath}")
+        // 音频：wav 后端写文件，AudioPlayer 跟随读取
+        if (cfg.audioEnabled) {
+            val path = cfg.audioPath.ifBlank { "/dev/null" }
+            cmd += listOf("-audiodev", "wav,id=snd0,path=$path")
             cmd += listOf("-device", "virtio-sound-device,audiodev=snd0")
         }
 
@@ -177,7 +181,13 @@ class QemuProcess(private val context: Context) {
             startedAt = System.currentTimeMillis()
             _logLines.value = emptyList()
 
-            val cmd = buildCommand(binary, cfg)
+            // 若开了音频但没给路径，放到会话目录里
+            val effectiveCfg = if (cfg.audioEnabled && cfg.audioPath.isBlank())
+                cfg.copy(audioPath = File(dir, "audio.wav").absolutePath)
+            else cfg
+            audioFile = if (effectiveCfg.audioEnabled) File(effectiveCfg.audioPath) else null
+
+            val cmd = buildCommand(binary, effectiveCfg)
             val cmdLine = cmd.joinToString(" ") { if (it.contains(' ')) "\"$it\"" else it }
             _state.value = RunState.Starting(cmdLine)
             emit("$ $cmdLine")

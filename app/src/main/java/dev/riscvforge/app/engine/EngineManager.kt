@@ -165,7 +165,7 @@ object EngineCatalog {
             displayName = "QEMU (RISC-V)",
             version = "11.1.4",
             description = "官方 QEMU，支持 rv32/rv64 系统模拟，VNC 画面 + wav 音频",
-            downloadUrl = "https://github.com/USER/RiscVForge/releases/latest/download/riscvforge-engine-arm64-v8a.zip",
+            downloadUrl = "https://github.com/xieani090612/RiscVForge/releases/latest/download/riscvforge-engine-arm64-v8a.zip",
             binaryName = "qemu-system-riscv64",
             isBuiltIn = true,
         ),

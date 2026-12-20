@@ -155,6 +155,20 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
                 launch {
+                    vm.vncFrame.collect { frame ->
+                        if (frame != null) {
+                            b.vncView.setFrame(frame.pixels, frame.width, frame.height)
+                        }
+                    }
+                }
+                launch {
+                    vm.vncConnected.collect { connected ->
+                        if (!connected && vm.state.value is RunState.Running) {
+                            b.vncView.showHint("等待画面…")
+                        }
+                    }
+                }
+                launch {
                     vm.lastError.collect { msg ->
                         if (!msg.isNullOrBlank()) toast(msg)
                     }

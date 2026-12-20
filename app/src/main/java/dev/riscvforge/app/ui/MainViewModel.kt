@@ -11,7 +11,9 @@ import dev.riscvforge.app.engine.EngineManager
 import dev.riscvforge.app.engine.QemuProcess
 import dev.riscvforge.app.engine.RunConfig
 import dev.riscvforge.app.engine.RunState
+import dev.riscvforge.app.audio.AudioPlayer
 import dev.riscvforge.app.log.LogPacker
+import dev.riscvforge.app.vnc.VncClient
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -41,6 +43,16 @@ class MainViewModel(private val ctx: Context) : ViewModel() {
 
     private val _installProgress = MutableStateFlow(-1)
     val installProgress: StateFlow<Int> = _installProgress.asStateFlow()
+
+    // ---- VNC ----
+    private var vnc: VncClient? = null
+    private val _vncConnected = MutableStateFlow(false)
+    val vncConnected: StateFlow<Boolean> = _vncConnected.asStateFlow()
+    private val _vncFrame = MutableStateFlow<FrameData?>(null)
+    val vncFrame: StateFlow<FrameData?> = _vncFrame.asStateFlow()
+
+    // ---- 音频 ----
+    private var audio: AudioPlayer? = null
 
     private val firmwareDir: File get() = File(ctx.filesDir, "firmware").apply { mkdirs() }
 
@@ -99,14 +111,52 @@ class MainViewModel(private val ctx: Context) : ViewModel() {
                 EmulationService.stop(ctx)
                 return@launch
             }
+            startVncIfNeeded(cfg)
+            startAudioIfNeeded()
             qemu.awaitExit()
+            stopVnc()
+            stopAudio()
             EmulationService.stop(ctx)
         }
+    }
+
+    private fun startVncIfNeeded(cfg: RunConfig) {
+        if (!cfg.vncEnabled) return
+        val client = VncClient(port = cfg.vncPort, password = cfg.vncPassword)
+        vnc = client
+        client.connect(object : VncClient.Listener {
+            override fun onFrame(pixels: IntArray, width: Int, height: Int) {
+                _vncFrame.value = FrameData(pixels, width, height)
+            }
+            override fun onError(message: String) {
+                _vncConnected.value = false
+            }
+            override fun onConnected(width: Int, height: Int) {
+                _vncConnected.value = true
+            }
+        })
+    }
+
+    private fun startAudioIfNeeded() {
+        val f = qemu.audioFile ?: return
+        audio = AudioPlayer(f.absolutePath).also { it.start() }
+    }
+
+    private fun stopVnc() {
+        vnc?.disconnect(); vnc = null
+        _vncConnected.value = false
+        _vncFrame.value = null
+    }
+
+    private fun stopAudio() {
+        audio?.stop(); audio = null
     }
 
     fun stop() {
         viewModelScope.launch {
             qemu.stop()
+            stopVnc()
+            stopAudio()
             EmulationService.stop(ctx)
         }
     }
@@ -140,4 +190,13 @@ class MainViewModel(private val ctx: Context) : ViewModel() {
     }
 
     fun shareIntent(zip: File): Intent = packer.shareIntent(zip)
+
+    override fun onCleared() {
+        super.onCleared()
+        stopVnc()
+        stopAudio()
+    }
 }
+
+/** 一帧画面数据。 */
+data class FrameData(val pixels: IntArray, val width: Int, val height: Int)

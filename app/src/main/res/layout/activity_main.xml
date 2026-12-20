@@ -84,6 +84,35 @@
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
+            <!-- ========== 画面 ========== -->
+            <com.google.android.material.card.MaterialCardView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                app:cardCornerRadius="12dp"
+                app:cardElevation="1dp">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:padding="10dp">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="画面"
+                        android:textStyle="bold" />
+
+                    <dev.riscvforge.app.vnc.VncView
+                        android:id="@+id/vncView"
+                        android:layout_width="match_parent"
+                        android:layout_height="220dp"
+                        android:layout_marginTop="6dp"
+                        android:background="@color/log_bg" />
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+
             <!-- ========== 固件 ========== -->
             <com.google.android.material.card.MaterialCardView
                 android:layout_width="match_parent"
