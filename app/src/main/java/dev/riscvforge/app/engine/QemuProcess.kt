@@ -120,8 +120,9 @@ class QemuProcess(private val context: Context) {
         // 音频：wav 后端写文件，AudioPlayer 跟随读取
         if (cfg.audioEnabled) {
             val path = cfg.audioPath.ifBlank { "/dev/null" }
+            // streams=1 只启用输出方向：wav 后端不支持录音，不加会刷警告
             cmd += listOf("-audiodev", "wav,id=snd0,path=$path")
-            cmd += listOf("-device", "virtio-sound-device,audiodev=snd0")
+            cmd += listOf("-device", "virtio-sound-device,audiodev=snd0,streams=1")
         }
 
         // 串口：固件 UART 输出到 stdout，被我们捕获成日志
