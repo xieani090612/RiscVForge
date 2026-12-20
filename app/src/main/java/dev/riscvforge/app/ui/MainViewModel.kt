@@ -57,8 +57,30 @@ class MainViewModel(private val ctx: Context) : ViewModel() {
     private val firmwareDir: File get() = File(ctx.filesDir, "firmware").apply { mkdirs() }
 
     fun bootstrap() {
-        _engineReady.value = engines.binaryFor(EngineCatalog.DEFAULT_ID) != null
+        val id = EngineCatalog.DEFAULT_ID
+        if (engines.binaryFor(id) != null) {
+            _engineReady.value = true
+            return
+        }
+        // APK 里内置了引擎包就直接装，省得联网
+        viewModelScope.launch {
+            val asset = bundledAssetName()
+            if (asset != null) {
+                _installProgress.value = 0
+                val r = engines.installFromAssets(asset, id)
+                _installProgress.value = -1
+                _engineReady.value = r.isSuccess
+            } else {
+                _engineReady.value = false
+            }
+        }
     }
+
+    /** 检查 APK assets 里是否带了引擎包。 */
+    private fun bundledAssetName(): String? = runCatching {
+        ctx.assets.list("engine")?.firstOrNull { it.endsWith(".zip") }
+            ?.let { "engine/$it" }
+    }.getOrNull()
 
     // ---------------------------------------------------------------- 导入
     suspend fun importFirmware(uri: Uri, name: String): File? =
