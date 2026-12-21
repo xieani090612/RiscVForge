@@ -73,20 +73,21 @@ build_dtc() {
     local fake_pc="$b/fake-pkg-config"
     printf '#!/bin/sh\nexit 1\n' > "$fake_pc"
     chmod +x "$fake_pc"
-    # 关键：编译参数必须走 CPPFLAGS，不能走 CFLAGS。
-    # dtc 的 Makefile 用 `CFLAGS += -DNO_YAML`，如果命令行传 CFLAGS= 会整个覆盖掉
-    # 这行，导致 dtc.c 没拿到 NO_YAML 而引用 dt_to_yaml，链接时符号未定义。
-    local DTC_CPPFLAGS="$CFLAGS -I$PREFIX/include"
-    local DTC_LDFLAGS="$LDFLAGS -L$PREFIX/lib"
+    # dtc 的 Makefile 里 CPPFLAGS / CFLAGS 都是 `=` 硬赋值（CPPFLAGS = -I libfdt -I .），
+    # 命令行传 CPPFLAGS= 或 CFLAGS= 都会整个覆盖掉，导致：
+    #   - 传 CPPFLAGS=  → 丢掉 -I libfdt -I .，找不到 libfdt_env.h
+    #   - 传 CFLAGS=    → 丢掉 CFLAGS += -DNO_YAML，引用未定义的 dt_to_yaml
+    # 正确做法：用 EXTRA_CFLAGS（dtc 的 Makefile 支持），它只追加不覆盖。
+    local DTC_EXTRA="$CFLAGS -I$PREFIX/include"
     ( cd "$b"
       make -j"$JOBS" NO_PYTHON=1 PKG_CONFIG="$fake_pc" \
            CC="$CC" AR="$AR" \
-           CPPFLAGS="$DTC_CPPFLAGS" \
-           LDFLAGS="$DTC_LDFLAGS" \
+           EXTRA_CFLAGS="$DTC_EXTRA" \
+           LDFLAGS="$LDFLAGS -L$PREFIX/lib" \
            PREFIX="$PREFIX" install-lib install-includes \
         || { echo "--- dtc make 失败，完整日志 ---"; make NO_PYTHON=1 PKG_CONFIG="$fake_pc" \
-             CC="$CC" AR="$AR" CPPFLAGS="$DTC_CPPFLAGS" \
-             LDFLAGS="$DTC_LDFLAGS" PREFIX="$PREFIX" install-lib 2>&1 | tail -40; exit 1; }
+             CC="$CC" AR="$AR" EXTRA_CFLAGS="$DTC_EXTRA" \
+             LDFLAGS="$LDFLAGS -L$PREFIX/lib" PREFIX="$PREFIX" install-lib 2>&1 | tail -40; exit 1; }
     ) || die "dtc 编译失败"
     [[ -f "$PREFIX/lib/libfdt.a" ]] || die "dtc 编译后没有 libfdt.a"
     log "dtc 完成"
