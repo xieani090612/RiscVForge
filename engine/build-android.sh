@@ -73,15 +73,35 @@ SRC="$WORK/qemu-$QEMU_VERSION"
 PATCH_DIR="$WORK/termux-patches"
 PATCH_BASE="https://raw.githubusercontent.com/$TERMUX_PATCH_REPO/$TERMUX_REF/$TERMUX_PATCH_PATH"
 
+# 固定列表：不调 GitHub API（未认证请求 60 次/小时，CI 里经常被限流）
+TERMUX_PATCHES=(
+    0000-android-config-support.patch
+    0001-fix-hardcoded-paths.patch
+    0002-fix-soundcard.h-location.patch
+    0003-fix-time_nsec-defs.patch
+    0004-add-missing-telldir-seekdir.patch
+    0005-add-missing-sigorset.patch
+    0006-fix-sem.h-location.patch
+    0007-fix-syscalls.patch
+    0008-fix-struct-member-conflicts.patch
+    0009-disable-glob.h-include.patch
+    0010-add-missing-arch_prctl.patch
+    0011-mmap_min_addr-fallback.patch
+    0012-force-ucs2-little-endian.patch
+    0013-9pfs-dont-chmod-mapfile.patch
+    0014-disable-signalfd.patch
+    0015-workaround-android-ndk-patch.patch
+    0016-Add-workaround-for-tagged-pointers-on-Android-12.patch
+    0017-shm_open.patch
+    0018-libnfs-fix.patch
+    0019-no-timespec_get.patch
+    0020-mlock2-use-syscall.patch
+    0021-no-statx-on-android.patch
+    0022-android-no-setid-syscalls.patch
+)
+
 fetch_patch_list() {
-    local api="https://api.github.com/repos/$TERMUX_PATCH_REPO/contents/$TERMUX_PATCH_PATH?ref=$TERMUX_REF"
-    curl -fsSL -H 'User-Agent: RiscVForge' "$api" \
-      | python3 -c '
-import json,sys
-for f in json.load(sys.stdin):
-    if f.get("type")=="file" and f["name"].endswith(".patch"):
-        print(f["name"])
-'
+    printf '%s\n' "${TERMUX_PATCHES[@]}"
 }
 
 if [[ ! -d "$PATCH_DIR" ]] || [[ $(ls "$PATCH_DIR"/*.patch 2>/dev/null | wc -l) -lt 10 ]]; then
