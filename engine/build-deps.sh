@@ -183,6 +183,32 @@ build_jpeg() {
     log "libjpeg 完成"
 }
 
+# ---------------------------------------------------------------- pcre2
+# glib 硬依赖 pcre2（>=10.32），NDK 里没有，必须自己交叉编译。
+build_pcre2() {
+    local ver=10.44
+    local tarball="pcre2-$ver.tar.gz"
+    [[ -f "$PREFIX/lib/libpcre2-8.a" ]] && { log "pcre2 已存在，跳过"; return; }
+    fetch "$tarball" \
+        "https://github.com/PCRE2Project/pcre2/releases/download/pcre2-$ver/$tarball"
+    local b="$BUILD_DIR/pcre2"; rm -rf "$b"; mkdir -p "$b"
+    tar xf "$SRC_DIR/$tarball" -C "$b" --strip-components=1
+    ( cd "$b"
+      ./configure --host="$TRIPLE" --prefix="$PREFIX" \
+        --disable-shared --enable-static \
+        --disable-pcre2grep --disable-pcre2test --disable-pcre2posix \
+        --enable-pcre2-8 --disable-pcre2-16 --disable-pcre2-32 \
+        --disable-jit \
+        > "$BUILD_DIR/pcre2-conf.log" 2>&1 \
+        || { echo "--- pcre2 configure 失败 ---"; tail -30 "$BUILD_DIR/pcre2-conf.log"; exit 1; }
+      make -j"$JOBS" > "$BUILD_DIR/pcre2-make.log" 2>&1 \
+        || { echo "--- pcre2 make 失败 ---"; tail -30 "$BUILD_DIR/pcre2-make.log"; exit 1; }
+      make install > /dev/null 2>&1
+    ) || die "pcre2 编译失败"
+    [[ -f "$PREFIX/lib/libpcre2-8.a" ]] || die "pcre2 编译后没有 libpcre2-8.a"
+    log "pcre2 完成"
+}
+
 # ---------------------------------------------------------------- glib
 # glib 最麻烦：需要先跑一次宿主编译生成 glib-genmarshal 等工具。
 build_glib() {
@@ -218,6 +244,22 @@ build_glib() {
     log "glib: 宿主工具就绪"
 
     # 交叉编译用 meson cross file
+    # Android bionic 自带 iconv，但没有 .pc 文件，glib 的 dependency('iconv') 找不到。
+    # 造一个假的 iconv.pc 指向 libc（bionic 里 iconv 就在 libc 里）。
+    mkdir -p "$PREFIX/lib/pkgconfig"
+    cat > "$PREFIX/lib/pkgconfig/iconv.pc" <<PC
+prefix=$PREFIX
+exec_prefix=\${prefix}
+libdir=\${exec_prefix}/lib
+includedir=\${prefix}/include
+
+Name: iconv
+Description: iconv implementation (provided by Android bionic libc)
+Version: 1.0
+Libs:
+Cflags:
+PC
+
     cat > "$b/android-cross.txt" <<EOF
 [binaries]
 c = '$CC'
@@ -251,6 +293,7 @@ EOF
             --prefix="$PREFIX" --default-library=static \
             -Dtests=false -Dglib_debug=disabled \
             -Dselinux=disabled -Dlibmount=disabled -Dman=false \
+            -Dtests=false \
             > "$BUILD_DIR/glib-conf.log" 2>&1 \
         || { echo "--- glib meson 失败 ---"; tail -40 "$BUILD_DIR/glib-conf.log"; exit 1; }
       ninja -j"$JOBS" > "$BUILD_DIR/glib-build.log" 2>&1 \
@@ -274,6 +317,7 @@ case "${1:-all}" in
         # libpng 跳过：pngpriv.h 要求 ZLIB_VERNUM 与编译时一致，
         # NDK sysroot 自带 zlib 版本对不上，且 VNC 不用 PNG 也能工作。
         build_jpeg
+        build_pcre2
         build_glib
         ;;
     *) die "未知目标: $1" ;;
