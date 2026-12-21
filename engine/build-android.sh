@@ -188,6 +188,7 @@ command -v dtc >/dev/null || need_pkgs="$need_pkgs device-tree-compiler"
 # dtc 源码编译需要 lexer/parser 生成器
 command -v flex >/dev/null || need_pkgs="$need_pkgs flex"
 command -v bison >/dev/null || need_pkgs="$need_pkgs bison"
+command -v autoreconf >/dev/null || need_pkgs="$need_pkgs autoconf automake libtool"
 # glib 交叉编译需要 pkg-config 的 cross 支持
 [[ -f /usr/share/aclocal/pkg.m4 ]] || need_pkgs="$need_pkgs pkg-config"
 if [[ -n "$need_pkgs" ]]; then

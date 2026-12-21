@@ -122,6 +122,13 @@ build_pixman() {
         "https://gitlab.freedesktop.org/pixman/pixman/-/archive/pixman-0.42.2/pixman-pixman-0.42.2.tar.gz"
     local b="$BUILD_DIR/pixman"; rm -rf "$b"; mkdir -p "$b"
     tar xf "$SRC_DIR/$tarball" -C "$b" --strip-components=1
+    # gitlab 的归档只有 configure.ac，没有预生成的 configure 脚本，
+    # 需要 autoreconf 生成（cairographics 的 release tarball 才带 configure）。
+    if [[ ! -x "$b/configure" ]]; then
+        log "pixman: 生成 configure（autoreconf）"
+        ( cd "$b" && autoreconf -fi > "$BUILD_DIR/pixman-autoreconf.log" 2>&1 ) \
+            || { echo "--- pixman autoreconf 失败 ---"; tail -20 "$BUILD_DIR/pixman-autoreconf.log"; exit 1; }
+    fi
     ( cd "$b"
       # ARM NEON 汇编用 GNU as 语法，NDK 的 clang 集成汇编器不认，
       # 必须禁用所有 ARM SIMD 快速路径（QEMU 只用 pixman 做像素搬运，纯 C 够用）。
