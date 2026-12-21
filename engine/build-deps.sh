@@ -50,12 +50,25 @@ export PKG_CONFIG_PATH="$PREFIX/lib/pkgconfig:$PREFIX/share/pkgconfig"
 mkdir -p "$PREFIX" "$SRC_DIR" "$BUILD_DIR"
 log "PREFIX=$PREFIX  API=$API  ABI=$ABI"
 
+# 下载：支持多镜像回退。CI 上某些源（如 cairographics.org）会超时，
+# 所以给每个包准备备用 URL，逐个尝试。
 fetch() {
-    local url="$1" out="$2"
-    [[ -f "$SRC_DIR/$out" ]] || {
-        log "下载 $out"
-        curl -fL --retry 5 --retry-delay 3 -o "$SRC_DIR/$out" "$url"
-    }
+    local out="$1"; shift
+    [[ -f "$SRC_DIR/$out" ]] && return 0
+    log "下载 $out"
+    for url in "$@"; do
+        if curl -fL --connect-timeout 15 --max-time 300 --retry 2 --retry-delay 2 \
+                -o "$SRC_DIR/$out" "$url" 2>/dev/null; then
+            # 校验不是空文件/错误页
+            if [[ -s "$SRC_DIR/$out" ]]; then
+                log "  来自 $(echo "$url" | cut -d/ -f3)"
+                return 0
+            fi
+        fi
+        warn "  $(echo "$url" | cut -d/ -f3) 失败，试下一个"
+        rm -f "$SRC_DIR/$out"
+    done
+    die "所有镜像都下载失败: $out"
 }
 
 # ---------------------------------------------------------------- dtc
@@ -63,7 +76,9 @@ build_dtc() {
     local ver=1.7.0
     local tarball="dtc-$ver.tar.xz"
     [[ -f "$PREFIX/lib/libfdt.a" ]] && { log "dtc 已存在，跳过"; return; }
-    fetch "https://www.kernel.org/pub/software/utils/dtc/$tarball" "$tarball"
+    fetch "$tarball" \
+        "https://mirrors.edge.kernel.org/pub/software/utils/dtc/$tarball" \
+        "https://www.kernel.org/pub/software/utils/dtc/$tarball"
     local b="$BUILD_DIR/dtc"; rm -rf "$b"; mkdir -p "$b"
     tar xf "$SRC_DIR/$tarball" -C "$b" --strip-components=1
     # dtc 的 Makefile 用 `pkg-config --exists yaml-0.1` 自动判断要不要 YAML 支持。
@@ -98,7 +113,9 @@ build_pixman() {
     local ver=0.42.2
     local tarball="pixman-$ver.tar.gz"
     [[ -f "$PREFIX/lib/libpixman-1.a" ]] && { log "pixman 已存在，跳过"; return; }
-    fetch "https://cairographics.org/releases/$tarball" "$tarball"
+    fetch "$tarball" \
+        "https://www.cairographics.org/releases/$tarball" \
+        "https://cairographics.org/releases/$tarball"
     local b="$BUILD_DIR/pixman"; rm -rf "$b"; mkdir -p "$b"
     tar xf "$SRC_DIR/$tarball" -C "$b" --strip-components=1
     ( cd "$b"
@@ -124,7 +141,9 @@ build_libpng() {
     local ver=1.6.43
     local tarball="libpng-$ver.tar.gz"
     [[ -f "$PREFIX/lib/libpng16.a" ]] && { log "libpng 已存在，跳过"; return; }
-    fetch "https://download.sourceforge.net/libpng/$tarball" "$tarball"
+    fetch "$tarball" \
+        "https://download.sourceforge.net/libpng/$tarball" \
+        "https://ftp-osl.osuosl.org/pub/libpng/src/$tarball"
     local b="$BUILD_DIR/libpng"; rm -rf "$b"; mkdir -p "$b"
     tar xf "$SRC_DIR/$tarball" -C "$b" --strip-components=1
     ( cd "$b"
@@ -144,7 +163,8 @@ build_jpeg() {
     local ver=3.0.4
     local tarball="libjpeg-turbo-$ver.tar.gz"
     [[ -f "$PREFIX/lib/libjpeg.a" ]] && { log "libjpeg 已存在，跳过"; return; }
-    fetch "https://github.com/libjpeg-turbo/libjpeg-turbo/releases/download/$ver/$tarball" "$tarball"
+    fetch "$tarball" \
+        "https://github.com/libjpeg-turbo/libjpeg-turbo/releases/download/$ver/$tarball"
     local b="$BUILD_DIR/jpeg"; rm -rf "$b"; mkdir -p "$b"
     tar xf "$SRC_DIR/$tarball" -C "$b" --strip-components=1
     ( cd "$b"
@@ -169,7 +189,9 @@ build_glib() {
     local ver=2.80.0
     local tarball="glib-$ver.tar.xz"
     [[ -f "$PREFIX/lib/libglib-2.0.a" ]] && { log "glib 已存在，跳过"; return; }
-    fetch "https://download.gnome.org/sources/glib/2.80/$tarball" "$tarball"
+    fetch "$tarball" \
+        "https://ftp.gnome.org/pub/GNOME/sources/glib/2.80/$tarball" \
+        "https://download.gnome.org/sources/glib/2.80/$tarball"
     local b="$BUILD_DIR/glib"; rm -rf "$b"; mkdir -p "$b"
     tar xf "$SRC_DIR/$tarball" -C "$b" --strip-components=1
 
