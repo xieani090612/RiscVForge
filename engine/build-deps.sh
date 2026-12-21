@@ -74,8 +74,12 @@ build_dtc() {
            CC="$CC" AR="$AR" \
            CFLAGS="$CFLAGS -I$PREFIX/include" \
            LDFLAGS="$LDFLAGS -L$PREFIX/lib" \
-           PREFIX="$PREFIX" install-lib install-includes >/dev/null
-    )
+           PREFIX="$PREFIX" install-lib install-includes \
+        || { echo "--- dtc make 失败，完整日志 ---"; make NO_PYTHON=1 CC="$CC" AR="$AR" \
+             CFLAGS="$CFLAGS -I$PREFIX/include" LDFLAGS="$LDFLAGS -L$PREFIX/lib" \
+             PREFIX="$PREFIX" install-lib 2>&1 | tail -40; exit 1; }
+    ) || die "dtc 编译失败"
+    [[ -f "$PREFIX/lib/libfdt.a" ]] || die "dtc 编译后没有 libfdt.a"
     log "dtc 完成"
 }
 
@@ -92,9 +96,12 @@ build_pixman() {
         --disable-shared --enable-static \
         --disable-libpng --disable-gtk --disable-openmp \
         --disable-mmx --disable-sse2 --disable-ssse3 --disable-vmx \
-        >/dev/null
-      make -j"$JOBS" >/dev/null && make install >/dev/null
-    )
+        > "$BUILD_DIR/pixman-conf.log" 2>&1 \
+        || { echo "--- pixman configure 失败 ---"; tail -30 "$BUILD_DIR/pixman-conf.log"; exit 1; }
+      make -j"$JOBS" > "$BUILD_DIR/pixman-make.log" 2>&1 \
+        || { echo "--- pixman make 失败 ---"; tail -30 "$BUILD_DIR/pixman-make.log"; exit 1; }
+      make install >/dev/null
+    ) || die "pixman 编译失败"
     log "pixman 完成"
 }
 
@@ -109,9 +116,12 @@ build_libpng() {
     ( cd "$b"
       ./configure --host="$TRIPLE" --prefix="$PREFIX" \
         --disable-shared --enable-static --disable-tools \
-        >/dev/null
-      make -j"$JOBS" >/dev/null && make install >/dev/null
-    )
+        > "$BUILD_DIR/png-conf.log" 2>&1 \
+        || { echo "--- libpng configure 失败 ---"; tail -30 "$BUILD_DIR/png-conf.log"; exit 1; }
+      make -j"$JOBS" > "$BUILD_DIR/png-make.log" 2>&1 \
+        || { echo "--- libpng make 失败 ---"; tail -30 "$BUILD_DIR/png-make.log"; exit 1; }
+      make install >/dev/null
+    ) || die "libpng 编译失败"
     log "libpng 完成"
 }
 
@@ -130,10 +140,12 @@ build_jpeg() {
         -DCMAKE_INSTALL_PREFIX="$PREFIX" \
         -DENABLE_SHARED=OFF -DENABLE_STATIC=ON \
         -DWITH_TURBOJPEG=OFF -DWITH_JAVA=OFF -DWITH_12BIT=OFF \
-        >/dev/null
-      cmake --build out -j"$JOBS" >/dev/null
+        > "$BUILD_DIR/jpeg-conf.log" 2>&1 \
+        || { echo "--- libjpeg cmake 失败 ---"; tail -30 "$BUILD_DIR/jpeg-conf.log"; exit 1; }
+      cmake --build out -j"$JOBS" > "$BUILD_DIR/jpeg-make.log" 2>&1 \
+        || { echo "--- libjpeg build 失败 ---"; tail -30 "$BUILD_DIR/jpeg-make.log"; exit 1; }
       cmake --install out >/dev/null
-    )
+    ) || die "libjpeg 编译失败"
     log "libjpeg 完成"
 }
 
@@ -185,10 +197,12 @@ EOF
         --prefix="$PREFIX" --default-library=static \
         -Dtests=false -Dglib_debug=disabled \
         -Dselinux=disabled -Dlibmount=disabled -Dman=false \
-        >/dev/null
-      ninja -j"$JOBS" >/dev/null
+        > "$BUILD_DIR/glib-conf.log" 2>&1 \
+        || { echo "--- glib meson 失败 ---"; tail -40 "$BUILD_DIR/glib-conf.log"; exit 1; }
+      ninja -j"$JOBS" > "$BUILD_DIR/glib-build.log" 2>&1 \
+        || { echo "--- glib build 失败 ---"; tail -40 "$BUILD_DIR/glib-build.log"; exit 1; }
       ninja install >/dev/null
-    )
+    ) || die "glib 编译失败"
     log "glib 完成"
 }
 
