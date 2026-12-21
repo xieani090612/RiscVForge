@@ -66,18 +66,22 @@ build_dtc() {
     fetch "https://www.kernel.org/pub/software/utils/dtc/$tarball" "$tarball"
     local b="$BUILD_DIR/dtc"; rm -rf "$b"; mkdir -p "$b"
     tar xf "$SRC_DIR/$tarball" -C "$b" --strip-components=1
-    # 注意：NO_YAML 由 Makefile 通过 pkg-config 自动探测，手动传会破坏判断逻辑
-    # （dtc 1.7 里 NO_YAML := $(shell pkg-config --exists yaml-0.1; echo $$?)）
-    # 交叉编译时 pkg-config 找不到宿主 yaml，天然就是 NO_YAML=1，不用管。
+    # dtc 的 Makefile 用 `pkg-config --exists yaml-0.1` 自动判断要不要 YAML 支持。
+    # 交叉编译时这个检测查的是**宿主**的 pkg-config：CI 镜像装了 libyaml-dev，
+    # 于是 dtc 以为可以用 yaml，但 NDK 的 sysroot 里没有 yaml.h，编译就炸。
+    # 解决办法：把 PKG_CONFIG 指到一个永远返回失败的空脚本，强制 NO_YAML=1。
+    local fake_pc="$b/fake-pkg-config"
+    printf '#!/bin/sh\nexit 1\n' > "$fake_pc"
+    chmod +x "$fake_pc"
     ( cd "$b"
-      make -j"$JOBS" NO_PYTHON=1 \
+      make -j"$JOBS" NO_PYTHON=1 PKG_CONFIG="$fake_pc" \
            CC="$CC" AR="$AR" \
            CFLAGS="$CFLAGS -I$PREFIX/include" \
            LDFLAGS="$LDFLAGS -L$PREFIX/lib" \
            PREFIX="$PREFIX" install-lib install-includes \
-        || { echo "--- dtc make 失败，完整日志 ---"; make NO_PYTHON=1 CC="$CC" AR="$AR" \
-             CFLAGS="$CFLAGS -I$PREFIX/include" LDFLAGS="$LDFLAGS -L$PREFIX/lib" \
-             PREFIX="$PREFIX" install-lib 2>&1 | tail -40; exit 1; }
+        || { echo "--- dtc make 失败，完整日志 ---"; make NO_PYTHON=1 PKG_CONFIG="$fake_pc" \
+             CC="$CC" AR="$AR" CFLAGS="$CFLAGS -I$PREFIX/include" \
+             LDFLAGS="$LDFLAGS -L$PREFIX/lib" PREFIX="$PREFIX" install-lib 2>&1 | tail -40; exit 1; }
     ) || die "dtc 编译失败"
     [[ -f "$PREFIX/lib/libfdt.a" ]] || die "dtc 编译后没有 libfdt.a"
     log "dtc 完成"
