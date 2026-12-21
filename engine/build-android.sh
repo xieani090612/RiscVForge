@@ -18,7 +18,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 QEMU_VERSION="${QEMU_VERSION:-11.1.4}"
 ABI="${ABI:-arm64-v8a}"
-API="${API:-26}"
+API="${API:-28}"
 OUT_DIR="${1:-$PWD/out}"
 JOBS="${JOBS:-$(nproc)}"
 

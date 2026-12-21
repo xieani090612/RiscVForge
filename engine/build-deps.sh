@@ -16,7 +16,7 @@
 set -euo pipefail
 
 PREFIX="${PREFIX:-$PWD/deps}"
-API="${API:-26}"
+API="${API:-28}"
 ABI="${ABI:-arm64-v8a}"
 JOBS="${JOBS:-$(nproc)}"
 SRC_DIR="${SRC_DIR:-$PWD/dl}"
