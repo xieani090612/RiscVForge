@@ -66,8 +66,11 @@ build_dtc() {
     fetch "https://www.kernel.org/pub/software/utils/dtc/$tarball" "$tarball"
     local b="$BUILD_DIR/dtc"; rm -rf "$b"; mkdir -p "$b"
     tar xf "$SRC_DIR/$tarball" -C "$b" --strip-components=1
+    # 注意：NO_YAML 由 Makefile 通过 pkg-config 自动探测，手动传会破坏判断逻辑
+    # （dtc 1.7 里 NO_YAML := $(shell pkg-config --exists yaml-0.1; echo $$?)）
+    # 交叉编译时 pkg-config 找不到宿主 yaml，天然就是 NO_YAML=1，不用管。
     ( cd "$b"
-      make -j"$JOBS" NO_PYTHON=1 NO_YAML=1 \
+      make -j"$JOBS" NO_PYTHON=1 \
            CC="$CC" AR="$AR" \
            CFLAGS="$CFLAGS -I$PREFIX/include" \
            LDFLAGS="$LDFLAGS -L$PREFIX/lib" \
