@@ -258,7 +258,7 @@ log "configure (只编 riscv32 + riscv64)"
     --disable-stack-protector \
     --enable-vnc \
     --enable-vnc-jpeg \
-    --enable-png \
+    --disable-png \
     --disable-install-blobs \
     --disable-gtk \
     --disable-sdl \

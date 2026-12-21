@@ -5,7 +5,7 @@
 # 只编 QEMU 必需且必须交叉编译的几个：
 #   - glib      QEMU 核心依赖（必须）
 #   - pixman    像素操作 + VNC（必须）
-#   - libpng    VNC 无损压缩（可选但推荐）
+#   - libpng    VNC 无损压缩（跳过：NDK sysroot 的 zlib 版本与 libpng 期望不符）
 #   - libjpeg   VNC JPEG 压缩（可选）
 #   - dtc       device tree 编译器（--enable-fdt=system 需要）
 #
@@ -230,7 +230,8 @@ case "${1:-all}" in
     all)
         build_dtc
         build_pixman
-        build_libpng
+        # libpng 跳过：pngpriv.h 要求 ZLIB_VERNUM 与编译时一致，
+        # NDK sysroot 自带 zlib 版本对不上，且 VNC 不用 PNG 也能工作。
         build_jpeg
         build_glib
         ;;
