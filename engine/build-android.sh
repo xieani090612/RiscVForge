@@ -249,6 +249,11 @@ EOF
 chmod +x "$PKGCONFIG_WRAP"
 export PKG_CONFIG="$PKGCONFIG_WRAP"
 
+# Android bionic 没有独立的 librt（shm_open 在 libc 里），但 QEMU meson 会因为
+# cc.has_function('shm_open') 失败去 find_library('rt')，找不到就报错。
+# 这里给 meson.build 打个补丁，Android 下跳过 librt 查找。
+python3 "$SCRIPT_DIR/patch-qemu-rt.py" "$SRC/meson.build" || warn "librt 补丁失败"
+
 BUILD="$WORK/build-$ABI"
 rm -rf "$BUILD"; mkdir -p "$BUILD"; cd "$BUILD"
 
