@@ -173,16 +173,25 @@ build_glib() {
     local b="$BUILD_DIR/glib"; rm -rf "$b"; mkdir -p "$b"
     tar xf "$SRC_DIR/$tarball" -C "$b" --strip-components=1
 
-    # 宿主版本的工具
-    local hostb="$BUILD_DIR/glib-host"; rm -rf "$hostb"; mkdir -p "$hostb"
+    # glib 需要先在宿主上跑一次，生成 glib-genmarshal / glib-mkenums 等代码生成器
+    # （交叉编译时这些工具必须能在构建机上执行）
+    local hostb="$BUILD_DIR/glib-host"
+    rm -rf "$hostb"; mkdir -p "$hostb"
+    log "glib: 构建宿主工具"
     ( cd "$hostb"
       meson setup . "$b" --prefix="$hostb/inst" \
-        -Dtests=false -Dglib_debug=disabled >/dev/null 2>&1 || \
-      meson setup . "$b" --prefix="$hostb/inst" -Dtests=false >/dev/null
-      ninja -j"$JOBS" >/dev/null
-      ninja install >/dev/null
-    )
+            -Dtests=false -Dglib_debug=disabled \
+            -Dselinux=disabled -Dlibmount=disabled -Dman=false \
+            > "$BUILD_DIR/glib-host-conf.log" 2>&1 \
+        || { echo "--- glib 宿主 meson 失败 ---"; tail -30 "$BUILD_DIR/glib-host-conf.log"; exit 1; }
+      ninja -j"$JOBS" > "$BUILD_DIR/glib-host-build.log" 2>&1 \
+        || { echo "--- glib 宿主 build 失败 ---"; tail -30 "$BUILD_DIR/glib-host-build.log"; exit 1; }
+      ninja install > /dev/null 2>&1
+    ) || die "glib 宿主工具构建失败"
+    [[ -x "$hostb/inst/bin/glib-genmarshal" ]] || die "glib-genmarshal 未生成"
+    log "glib: 宿主工具就绪"
 
+    # 交叉编译用 meson cross file
     cat > "$b/android-cross.txt" <<EOF
 [binaries]
 c = '$CC'
@@ -205,18 +214,24 @@ c_args = ['--target=$TRIPLE$API', '--sysroot=$TOOLCHAIN/sysroot', '-O2', '-fPIC'
 c_link_args = ['--target=$TRIPLE$API', '--sysroot=$TOOLCHAIN/sysroot']
 EOF
 
-    local ob="$BUILD_DIR/glib-out"; rm -rf "$ob"; mkdir -p "$ob"
+    local ob="$BUILD_DIR/glib-out"
+    rm -rf "$ob"; mkdir -p "$ob"
+    log "glib: 交叉编译"
     ( cd "$ob"
+      # 把宿主工具目录塞进 PATH，meson 才找得到 glib-genmarshal
+      export PATH="$hostb/inst/bin:$PATH"
+      export PKG_CONFIG_PATH="$PREFIX/lib/pkgconfig:$PREFIX/share/pkgconfig"
       meson setup . "$b" --cross-file="$b/android-cross.txt" \
-        --prefix="$PREFIX" --default-library=static \
-        -Dtests=false -Dglib_debug=disabled \
-        -Dselinux=disabled -Dlibmount=disabled -Dman=false \
-        > "$BUILD_DIR/glib-conf.log" 2>&1 \
+            --prefix="$PREFIX" --default-library=static \
+            -Dtests=false -Dglib_debug=disabled \
+            -Dselinux=disabled -Dlibmount=disabled -Dman=false \
+            > "$BUILD_DIR/glib-conf.log" 2>&1 \
         || { echo "--- glib meson 失败 ---"; tail -40 "$BUILD_DIR/glib-conf.log"; exit 1; }
       ninja -j"$JOBS" > "$BUILD_DIR/glib-build.log" 2>&1 \
         || { echo "--- glib build 失败 ---"; tail -40 "$BUILD_DIR/glib-build.log"; exit 1; }
-      ninja install >/dev/null
-    ) || die "glib 编译失败"
+      ninja install > /dev/null 2>&1
+    ) || die "glib 交叉编译失败"
+    [[ -f "$PREFIX/lib/libglib-2.0.a" ]] || die "glib 编译后没有 libglib-2.0.a"
     log "glib 完成"
 }
 
