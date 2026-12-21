@@ -272,6 +272,27 @@ Libs:
 Cflags:
 PC
 
+    # 直接改 glib 的 meson.build：Android 的 iconv 在 libc 里，不需要单独依赖。
+    # 比伪造 .pc 更可靠（meson 对 dependency('iconv') 有特殊处理，会先查 builtin）。
+    if ! grep -q "RiscVForge-android-iconv" "$b/meson.build"; then
+        python3 - "$b/meson.build" <<'PYPATCH'
+import sys, re
+path = sys.argv[1]
+src = open(path, encoding="utf-8").read()
+old = "else\n  libiconv = dependency('iconv')\nendif"
+new = ("else\n"
+       "  # RiscVForge-android-iconv: bionic 的 iconv 在 libc 里，没有 .pc\n"
+       "  libiconv = []\n"
+       "endif")
+if old in src:
+    src = src.replace(old, new, 1)
+    open(path, "w", encoding="utf-8").write(src)
+    print("patched iconv")
+else:
+    print("iconv block not found, skip")
+PYPATCH
+    fi
+
     cat > "$b/android-cross.txt" <<EOF
 [binaries]
 c = '$CC'
