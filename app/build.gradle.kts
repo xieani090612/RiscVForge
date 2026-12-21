@@ -10,7 +10,10 @@ android {
     defaultConfig {
         applicationId = "dev.riscvforge.app"
         minSdk = 28
-        targetSdk = 35
+        // 故意设为 28：Android 10+ 只对 targetSdk>=29 的 App 禁止
+        // 执行可写目录（filesDir）里的二进制。我们的引擎是运行时下载到
+        // filesDir 再 exec 的，所以必须保持 targetSdk 28（与 Termux 同理）。
+        targetSdk = 28
         versionCode = 1
         versionName = "0.1.0"
         ndk {

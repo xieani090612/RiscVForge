@@ -63,7 +63,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: engine/out/riscvforge-engine-arm64-v8a.zip
-          key: engine-${{ env.QEMU_VERSION }}-${{ hashFiles('engine/build-android.sh') }}
+          key: engine-${{ env.QEMU_VERSION }}-${{ hashFiles('engine/build-android.sh', 'engine/build-deps.sh', 'engine/patch-*.py', 'engine/patches/**') }}
 
       - name: 交叉编译 QEMU
         if: steps.engine-cache.outputs.cache-hit != 'true'
@@ -103,7 +103,21 @@ jobs:
           java-version: '17'
 
       - name: 配置 Android SDK
-        uses: android-actions/setup-android@v3
+        # 不能用 android-actions/setup-android@v3：它会跑 `sdkmanager tools`，
+        # 而新版 SDK 已移除 "tools" 包，导致 job 直接失败。
+        # ubuntu runner 自带 SDK，直接用它并确保装了 platform-35 / build-tools 35。
+        run: |
+          export ANDROID_HOME="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          export ANDROID_SDK_ROOT="$ANDROID_HOME"
+          echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$ANDROID_HOME" >> "$GITHUB_ENV"
+          SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          [ -x "$SDKM" ] || SDKM="$(ls -d "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | tail -1)"
+          echo "sdkmanager: $SDKM"
+          yes | "$SDKM" --licenses >/dev/null 2>&1 || true
+          "$SDKM" "platforms;android-35" "build-tools;35.0.0" "platform-tools" >/dev/null 2>&1 \
+            || echo "sdkmanager 安装失败，交给 Gradle 自动下载"
+          ls "$ANDROID_HOME/platforms" "$ANDROID_HOME/build-tools" 2>/dev/null || true
 
       - name: 下载引擎产物
         if: ${{ !inputs.skip_engine }}
@@ -118,31 +132,41 @@ jobs:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: gradle-${{ hashFiles('app/**/*.gradle*', 'app/gradle-wrapper.properties') }}
+          key: gradle-${{ hashFiles('**/*.gradle*', 'gradle/wrapper/gradle-wrapper.properties') }}
 
       - name: 构建 Release APK
-        working-directory: app
         run: |
-          chmod +x gradlew || true
+          chmod +x gradlew
           ./gradlew assembleRelease --no-daemon --stacktrace
 
       - name: 签名
-        if: ${{ env.KEYSTORE_BASE64 != '' }}
+        # 有 secret 就用它；没有就现场生成一个调试签名，保证 APK 能直接安装。
+        # （原条件 if: env.KEYSTORE_BASE64 != '' 是错的：env 没在 job 级定义，永远为假）
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          echo "$KEYSTORE_BASE64" | base64 -d > /tmp/release.keystore
           APK=$(find app/build/outputs/apk/release -name '*.apk' | head -1)
-          BUILD_TOOLS=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
-          $BUILD_TOOLS/apksigner sign \
-            --ks /tmp/release.keystore \
-            --ks-key-alias "$KEY_ALIAS" \
-            --ks-pass "pass:$KEY_PASSWORD" \
-            --key-pass "pass:$KEY_PASSWORD" \
-            --out "${APK%.apk}-signed.apk" "$APK"
-          echo "SIGNED_APK=${APK%.apk}-signed.apk" >> $GITHUB_ENV
+          [ -n "$APK" ] || { echo "没找到 APK"; exit 1; }
+          BUILD_TOOLS=$(ls -d "$ANDROID_HOME"/build-tools/* 2>/dev/null | sort -V | tail -1)
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > /tmp/release.keystore
+            KS_ALIAS="$KEY_ALIAS"; KS_PASS="$KEY_PASSWORD"
+          else
+            echo "未提供签名 secret，生成临时签名"
+            KS_ALIAS="riscvforge"
+            KS_PASS="riscvforge"
+            keytool -genkeypair -keystore /tmp/release.keystore -alias "$KS_ALIAS" \
+              -storepass "$KS_PASS" -keypass "$KS_PASS" -keyalg RSA -keysize 2048 \
+              -validity 10000 -dname "CN=RiscVForge,O=Dev,C=CN" >/dev/null 2>&1
+          fi
+          OUT="${APK%.apk}-signed.apk"
+          "$BUILD_TOOLS/apksigner" sign --ks /tmp/release.keystore \
+            --ks-key-alias "$KS_ALIAS" --ks-pass "pass:$KS_PASS" --key-pass "pass:$KS_PASS" \
+            --out "$OUT" "$APK"
+          "$BUILD_TOOLS/apksigner" verify --verbose "$OUT" | head -5
+          echo "SIGNED_APK=$OUT" >> "$GITHUB_ENV"
 
       - name: 上传 APK
         uses: actions/upload-artifact@v4
