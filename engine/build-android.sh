@@ -255,7 +255,8 @@ rm -rf "$BUILD"; mkdir -p "$BUILD"; cd "$BUILD"
 log "configure (只编 riscv32 + riscv64)"
 
 # 说明（都是实测踩过的坑）：
-#   - --cross-prefix 在 QEMU 11 已移除，传了会报 unknown option
+#   - --cross-prefix 必须传，QEMU configure 靠它判断是否交叉编译；
+#     但它会顺带推导 pkg-config 路径，所以要用 PKG_CONFIG 环境变量覆盖
 #   - audio-drv-list 只接受宿主后端（alsa/sdl/...）；wav 后端在 audio.c 里
 #     是 CASE(WAV, wav, ) 无条件编译的，不在这里选也能用 -audiodev wav
 #   - --disable-install-blobs 必须加，否则 meson 会找 bzip2 解 EDK2 固件
@@ -265,6 +266,7 @@ log "configure (只编 riscv32 + riscv64)"
     --cc="$CC_BIN --target=$TARGET --sysroot=$SYSROOT $CFLAGS_EXTRA" \
     --cxx="$CXX_BIN --target=$TARGET --sysroot=$SYSROOT $CFLAGS_EXTRA" \
     --host-cc="cc" \
+    --cross-prefix="$TOOLCHAIN/bin/llvm-" \
     --target-list="riscv64-softmmu,riscv32-softmmu" \
     --prefix="$OUT_DIR/stage" \
     --disable-stack-protector \
