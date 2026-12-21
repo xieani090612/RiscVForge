@@ -276,6 +276,10 @@ endian = 'little'
 
 [properties]
 needs_exe_wrapper = true
+# 关键：pkg_config_libdir 必须显式指定，否则 meson 会去搜宿主 /usr/lib/pkgconfig，
+# 找不到我们为 bionic 伪造的 iconv.pc。
+pkg_config_libdir = ['$PREFIX/lib/pkgconfig', '$PREFIX/share/pkgconfig']
+sys_root = '$TOOLCHAIN/sysroot'
 
 [built-in options]
 c_args = ['--target=$TRIPLE$API', '--sysroot=$TOOLCHAIN/sysroot', '-O2', '-fPIC']
