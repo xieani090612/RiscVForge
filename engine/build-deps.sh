@@ -246,7 +246,19 @@ build_glib() {
     # 交叉编译用 meson cross file
     # Android bionic 自带 iconv，但没有 .pc 文件，glib 的 dependency('iconv') 找不到。
     # 造一个假的 iconv.pc 指向 libc（bionic 里 iconv 就在 libc 里）。
+    # 同时造一个 pkg-config 包装脚本：meson 交叉编译时会用宿主 pkg-config，
+    # 而宿主 pkg-config 会拒绝我们的 .pc（因为 libdir 指向 NDK sysroot）。
+    # 包装脚本强制清空默认搜索路径，只看我们指定的。
     mkdir -p "$PREFIX/lib/pkgconfig"
+    local pcwrap="$b/pkg-config-cross"
+    cat > "$pcwrap" <<PCWRAP
+#!/bin/sh
+export PKG_CONFIG_PATH="$PREFIX/lib/pkgconfig:$PREFIX/share/pkgconfig"
+export PKG_CONFIG_LIBDIR="$PREFIX/lib/pkgconfig:$PREFIX/share/pkgconfig"
+unset PKG_CONFIG_SYSROOT_DIR
+exec pkg-config "\$@"
+PCWRAP
+    chmod +x "$pcwrap"
     cat > "$PREFIX/lib/pkgconfig/iconv.pc" <<PC
 prefix=$PREFIX
 exec_prefix=\${prefix}
@@ -266,7 +278,7 @@ c = '$CC'
 cpp = '$CXX'
 ar = '$AR'
 strip = '$STRIP'
-pkgconfig = 'pkg-config'
+pkgconfig = '$pcwrap'
 
 [host_machine]
 system = 'android'
@@ -297,7 +309,6 @@ EOF
             --prefix="$PREFIX" --default-library=static \
             -Dtests=false -Dglib_debug=disabled \
             -Dselinux=disabled -Dlibmount=disabled -Dman=false \
-            -Dtests=false \
             > "$BUILD_DIR/glib-conf.log" 2>&1 \
         || { echo "--- glib meson 失败 ---"; tail -40 "$BUILD_DIR/glib-conf.log"; exit 1; }
       ninja -j"$JOBS" > "$BUILD_DIR/glib-build.log" 2>&1 \
