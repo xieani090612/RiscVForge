@@ -102,9 +102,13 @@ build_pixman() {
     local b="$BUILD_DIR/pixman"; rm -rf "$b"; mkdir -p "$b"
     tar xf "$SRC_DIR/$tarball" -C "$b" --strip-components=1
     ( cd "$b"
+      # ARM NEON 汇编用 GNU as 语法，NDK 的 clang 集成汇编器不认，
+      # 必须禁用所有 ARM SIMD 快速路径（QEMU 只用 pixman 做像素搬运，纯 C 够用）。
       ./configure --host="$TRIPLE" --prefix="$PREFIX" \
         --disable-shared --enable-static \
         --disable-libpng --disable-gtk --disable-openmp \
+        --disable-arm-simd --disable-arm-neon --disable-arm-a64-neon \
+        --disable-arm-iwmmxt --disable-arm-iwmmxt2 \
         --disable-mmx --disable-sse2 --disable-ssse3 --disable-vmx \
         > "$BUILD_DIR/pixman-conf.log" 2>&1 \
         || { echo "--- pixman configure 失败 ---"; tail -30 "$BUILD_DIR/pixman-conf.log"; exit 1; }
