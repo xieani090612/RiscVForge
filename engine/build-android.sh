@@ -13,6 +13,9 @@
 #
 set -euo pipefail
 
+# 脚本自身目录（后面会 cd 到别处，必须先固定成绝对路径）
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
 QEMU_VERSION="${QEMU_VERSION:-11.1.4}"
 ABI="${ABI:-arm64-v8a}"
 API="${API:-26}"
@@ -184,7 +187,7 @@ if [[ ! -f "$DEPS_PREFIX/lib/libglib-2.0.a" ]]; then
     log "这一步约 10-15 分钟"
     SRC_DIR="$WORK/dl" BUILD_DIR="$WORK/depsbuild" PREFIX="$DEPS_PREFIX" \
     ABI="$ABI" API="$API" JOBS="$JOBS" ANDROID_NDK="$ANDROID_NDK" \
-        "$(dirname "${BASH_SOURCE[0]}")/build-deps.sh" all \
+        "$SCRIPT_DIR/build-deps.sh" all \
         || die "依赖库编译失败"
 else
     log "依赖库已存在，跳过"
