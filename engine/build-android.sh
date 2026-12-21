@@ -151,6 +151,10 @@ need_pkgs=""
 command -v ninja >/dev/null || need_pkgs="$need_pkgs ninja-build"
 command -v pkg-config >/dev/null || need_pkgs="$need_pkgs pkg-config"
 command -v patch >/dev/null || need_pkgs="$need_pkgs patch"
+command -v cmake >/dev/null || need_pkgs="$need_pkgs cmake"
+command -v meson >/dev/null || need_pkgs="$need_pkgs meson"
+command -v g++ >/dev/null || need_pkgs="$need_pkgs g++"
+command -v unzip >/dev/null || need_pkgs="$need_pkgs unzip"
 [[ -f /usr/include/zlib.h ]] || need_pkgs="$need_pkgs zlib1g-dev"
 [[ -f /usr/include/pixman-1/pixman.h ]] || need_pkgs="$need_pkgs libpixman-1-dev"
 [[ -f /usr/include/glib-2.0/glib.h ]] || need_pkgs="$need_pkgs libglib2.0-dev"
@@ -160,15 +164,15 @@ command -v patch >/dev/null || need_pkgs="$need_pkgs patch"
 command -v dtc >/dev/null || need_pkgs="$need_pkgs device-tree-compiler"
 if [[ -n "$need_pkgs" ]]; then
     log "缺少构建工具:$need_pkgs"
-    # CI 里这些由 workflow 的 apt 步骤装好，脚本内不再尝试（无 sudo 权限）
-    if [[ -n "${CI:-}" ]]; then
-        die "CI 环境缺少依赖，请检查 workflow 的「安装构建依赖」步骤"
-    fi
     SUDO=""
     [[ $EUID -ne 0 ]] && command -v sudo >/dev/null && SUDO="sudo"
+    if [[ -z "$SUDO" && $EUID -ne 0 ]]; then
+        die "缺少依赖且无法提权:$need_pkgs"
+    fi
     log "安装:$need_pkgs"
-    ( $SUDO apt-get update -qq && $SUDO apt-get install -y --no-install-recommends $need_pkgs ) \
-      || die "依赖安装失败（非 Debian 系统请手动安装）"
+    $SUDO apt-get update -qq || warn "apt-get update 失败，继续尝试"
+    $SUDO apt-get install -y --no-install-recommends $need_pkgs \
+      || die "依赖安装失败:$need_pkgs"
 fi
 
 # ---------------------------------------------------------------- 依赖库
