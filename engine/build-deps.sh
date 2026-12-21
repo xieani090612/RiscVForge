@@ -200,7 +200,11 @@ build_glib() {
     local hostb="$BUILD_DIR/glib-host"
     rm -rf "$hostb"; mkdir -p "$hostb"
     log "glib: 构建宿主工具"
+    # 关键：宿主构建必须用宿主编译器，不能继承 NDK 的 CC/CFLAGS 环境变量，
+    # 否则 sanity check 会编出 ARM 二进制然后在 x86 runner 上 Exec format error。
     ( cd "$hostb"
+      env -u CC -u CXX -u AR -u RANLIB -u STRIP -u NM -u CFLAGS -u CXXFLAGS -u LDFLAGS \
+          -u PKG_CONFIG_PATH -u PKG_CONFIG_LIBDIR -u PKG_CONFIG_SYSROOT_DIR \
       meson setup . "$b" --prefix="$hostb/inst" \
             -Dtests=false -Dglib_debug=disabled \
             -Dselinux=disabled -Dlibmount=disabled -Dman=false \
