@@ -22,6 +22,8 @@ JOBS="${JOBS:-$(nproc)}"
 SRC_DIR="${SRC_DIR:-$PWD/dl}"
 BUILD_DIR="${BUILD_DIR:-$PWD/build}"
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
 log() { printf '\033[1;35m[deps]\033[0m %s\n' "$*"; }
 die() { printf '\033[1;31m[deps] 错误:\033[0m %s\n' "$*" >&2; exit 1; }
 
@@ -272,25 +274,12 @@ Libs:
 Cflags:
 PC
 
-    # 直接改 glib 的 meson.build：Android 的 iconv 在 libc 里，不需要单独依赖。
-    # 比伪造 .pc 更可靠（meson 对 dependency('iconv') 有特殊处理，会先查 builtin）。
-    if ! grep -q "RiscVForge-android-iconv" "$b/meson.build"; then
-        python3 - "$b/meson.build" <<'PYPATCH'
-import sys, re
-path = sys.argv[1]
-src = open(path, encoding="utf-8").read()
-old = "else\n  libiconv = dependency('iconv')\nendif"
-new = ("else\n"
-       "  # RiscVForge-android-iconv: bionic 的 iconv 在 libc 里，没有 .pc\n"
-       "  libiconv = []\n"
-       "endif")
-if old in src:
-    src = src.replace(old, new, 1)
-    open(path, "w", encoding="utf-8").write(src)
-    print("patched iconv")
-else:
-    print("iconv block not found, skip")
-PYPATCH
+    # Android 的 iconv：bionic libc 里有实现，但 NDK 的 <iconv.h> 在低 API
+    # 级别下不声明 iconv_open/iconv_close，glib 直接调会报 undeclared function。
+    # 解决：在 gconvert.c 补 extern 声明（bionic libc.so 确实导出这些符号）。
+    if ! grep -q "RiscVForge-android-iconv" "$b/glib/gconvert.c"; then
+        python3 "$SCRIPT_DIR/patch-glib-iconv.py" "$b/meson.build" "$b/glib/gconvert.c" \
+            || warn "glib iconv 补丁失败"
     fi
 
     cat > "$b/android-cross.txt" <<EOF
