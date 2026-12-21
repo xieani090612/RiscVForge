@@ -1,6 +1,8 @@
 import sys
 path = sys.argv[1]
 src = open(path, encoding="utf-8").read()
+
+# 1. librt: Android bionic 没有独立的 librt（shm_open 在 libc 里）
 old = """rt = not_found
 if host_os != 'windows'
   have_shm_open = cc.has_function('shm_open')
@@ -19,7 +21,20 @@ if host_os != 'windows'
   endif
 endif"""
 if old in src:
-    open(path, "w", encoding="utf-8").write(src.replace(old, new, 1))
+    src = src.replace(old, new, 1)
     print("patched meson.build (librt)")
 else:
-    print("pattern not found")
+    print("librt pattern not found (may be already patched)")
+
+# 2. b_staticpic: QEMU 默认 b_staticpic=false（静态库不编 PIC），
+#    但 Android 强制 PIE，静态库必须 PIC，否则链接时报
+#    relocation R_AARCH64_ABS64 cannot be used against local symbol。
+old2 = "'b_staticpic=false'"
+new2 = "'b_staticpic=true'"
+if old2 in src:
+    src = src.replace(old2, new2, 1)
+    print("patched meson.build (b_staticpic)")
+else:
+    print("b_staticpic pattern not found")
+
+open(path, "w", encoding="utf-8").write(src)

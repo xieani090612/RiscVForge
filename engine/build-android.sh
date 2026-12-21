@@ -230,7 +230,7 @@ CXX_BIN="$TOOLCHAIN/bin/clang++"
 TARGET="aarch64-linux-android$API"
 SYSROOT="$TOOLCHAIN/sysroot"
 
-CFLAGS_EXTRA="-O2 -fPIC -D__ANDROID_API__=$API -I$DEPS_PREFIX/include"
+CFLAGS_EXTRA="-O2 -fPIC -I$DEPS_PREFIX/include"
 LDFLAGS_EXTRA="-L$DEPS_PREFIX/lib"
 if [[ "$ABI" == "arm64-v8a" && -f "$WORK/_lib/libandroid-setjmp.a" ]]; then
     LDFLAGS_EXTRA="$LDFLAGS_EXTRA -L$WORK/_lib -l:libandroid-setjmp.a"
@@ -273,6 +273,7 @@ log "configure (只编 riscv32 + riscv64)"
     --cxx="$CXX_BIN --target=$TARGET --sysroot=$SYSROOT $CFLAGS_EXTRA" \
     --host-cc="cc" \
     --cross-prefix="$TOOLCHAIN/bin/llvm-" \
+    --extra-cflags="$CFLAGS_EXTRA" \
     --extra-ldflags="$LDFLAGS_EXTRA" \
     --target-list="riscv64-softmmu,riscv32-softmmu" \
     --prefix="$OUT_DIR/stage" \
