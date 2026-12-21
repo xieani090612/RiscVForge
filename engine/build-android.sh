@@ -236,6 +236,19 @@ if [[ "$ABI" == "arm64-v8a" && -f "$WORK/_lib/libandroid-setjmp.a" ]]; then
 fi
 
 # ---------------------------------------------------------------- configure
+# QEMU 会从 --cross-prefix 推导 pkg-config（找到 NDK 的 llvm-pkg-config，但它不存在），
+# 必须用 PKG_CONFIG 环境变量显式指定。
+PKGCONFIG_WRAP="$WORK/pkg-config-cross"
+cat > "$PKGCONFIG_WRAP" <<EOF
+#!/bin/sh
+export PKG_CONFIG_PATH="$DEPS_PREFIX/lib/pkgconfig:$DEPS_PREFIX/share/pkgconfig"
+export PKG_CONFIG_LIBDIR="$PKG_CONFIG_PATH"
+unset PKG_CONFIG_SYSROOT_DIR
+exec pkg-config "\$@"
+EOF
+chmod +x "$PKGCONFIG_WRAP"
+export PKG_CONFIG="$PKGCONFIG_WRAP"
+
 BUILD="$WORK/build-$ABI"
 rm -rf "$BUILD"; mkdir -p "$BUILD"; cd "$BUILD"
 
@@ -252,7 +265,6 @@ log "configure (只编 riscv32 + riscv64)"
     --cc="$CC_BIN --target=$TARGET --sysroot=$SYSROOT $CFLAGS_EXTRA" \
     --cxx="$CXX_BIN --target=$TARGET --sysroot=$SYSROOT $CFLAGS_EXTRA" \
     --host-cc="cc" \
-    --cross-prefix="$TOOLCHAIN/bin/llvm-" \
     --target-list="riscv64-softmmu,riscv32-softmmu" \
     --prefix="$OUT_DIR/stage" \
     --disable-stack-protector \
