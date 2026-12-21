@@ -103,20 +103,7 @@ jobs:
           java-version: '17'
 
       - name: 配置 Android SDK
-        # 不能再用 android-actions/setup-android@v3：它会跑 `sdkmanager tools`，
-        # 而新版 SDK 已经移除了 "tools" 包，导致整个 job 失败。
-        # ubuntu runner 自带 SDK，直接用预装的即可。
-        run: |
-          export ANDROID_HOME="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
-          export ANDROID_SDK_ROOT="$ANDROID_HOME"
-          echo "ANDROID_HOME=$ANDROID_HOME" >> $GITHUB_ENV
-          echo "ANDROID_SDK_ROOT=$ANDROID_HOME" >> $GITHUB_ENV
-          # 确保装齐 compileSdk / build-tools（Gradle 也会自动下载，这里提前装好并接受协议）
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
-            "platforms;android-35" "build-tools;35.0.0" "platform-tools" > /dev/null 2>&1 \
-            || echo "sdkmanager 安装失败，交给 Gradle 自动下载"
-          ls "$ANDROID_HOME/platforms" 2>/dev/null || true
+        uses: android-actions/setup-android@v3
 
       - name: 下载引擎产物
         if: ${{ !inputs.skip_engine }}

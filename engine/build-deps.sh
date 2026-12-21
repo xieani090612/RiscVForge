@@ -108,7 +108,10 @@ build_dtc() {
              LDFLAGS="$LDFLAGS -L$PREFIX/lib" PREFIX="$PREFIX" install-lib 2>&1 | tail -40; exit 1; }
     ) || die "dtc 编译失败"
     [[ -f "$PREFIX/lib/libfdt.a" ]] || die "dtc 编译后没有 libfdt.a"
-    log "dtc 完成"
+    # 只保留静态库：Android 上没有 libfdt.so.1，QEMU 若动态链接它会在真机上
+    # 加载失败（NEEDED libfdt.so.1 not found）。删掉 .so 后链接器只能静态链接。
+    rm -f "$PREFIX/lib"/libfdt.so* "$PREFIX/lib"/libfdt-*.so* 2>/dev/null || true
+    log "dtc 完成（仅静态库）"
 }
 
 # ---------------------------------------------------------------- pixman
