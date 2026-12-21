@@ -25,6 +25,7 @@ BUILD_DIR="${BUILD_DIR:-$PWD/build}"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 log() { printf '\033[1;35m[deps]\033[0m %s\n' "$*"; }
+warn() { printf '\033[1;33m[deps]\033[0m %s\n' "$*"; }
 die() { printf '\033[1;31m[deps] 错误:\033[0m %s\n' "$*" >&2; exit 1; }
 
 [[ -n "${ANDROID_NDK:-}" ]] || die "请设置 ANDROID_NDK"
@@ -117,7 +118,8 @@ build_pixman() {
     [[ -f "$PREFIX/lib/libpixman-1.a" ]] && { log "pixman 已存在，跳过"; return; }
     fetch "$tarball" \
         "https://www.cairographics.org/releases/$tarball" \
-        "https://cairographics.org/releases/$tarball"
+        "https://cairographics.org/releases/$tarball" \
+        "https://gitlab.freedesktop.org/pixman/pixman/-/archive/pixman-0.42.2/pixman-pixman-0.42.2.tar.gz"
     local b="$BUILD_DIR/pixman"; rm -rf "$b"; mkdir -p "$b"
     tar xf "$SRC_DIR/$tarball" -C "$b" --strip-components=1
     ( cd "$b"
