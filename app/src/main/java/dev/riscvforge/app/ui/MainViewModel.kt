@@ -117,12 +117,12 @@ class MainViewModel(private val ctx: Context) : ViewModel() {
     fun start() {
         val cfg = _config.value
         if (cfg.firmwarePath.isBlank()) {
-            lastError.value = "请先选择固件"
+            _lastError.value = "请先选择固件"
             return
         }
         val bin = engines.binaryFor(EngineCatalog.DEFAULT_ID)
         if (bin == null) {
-            lastError.value = "引擎未安装"
+            _lastError.value = "引擎未安装"
             return
         }
         _lastError.value = null

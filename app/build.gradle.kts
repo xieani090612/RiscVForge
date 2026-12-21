@@ -40,7 +40,8 @@ android {
     buildFeatures { viewBinding = true }
 
     // 引擎包作为 assets 打进 APK（可选，默认走下载）
-    aaptOptions { noCompress += listOf("zip", "gz", "xz") }
+    // AGP 8 里 aaptOptions 已改名为 androidResources
+    androidResources { noCompress += listOf("zip", "gz", "xz") }
     packaging {
         jniLibs { useLegacyPackaging = true }
         resources { excludes += "/META-INF/{AL2.0,LGPL2.1}" }
