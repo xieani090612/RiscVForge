@@ -1,52 +1,65 @@
 # RiscVForge
 
-在 Android 手机上运行 RISC-V 固件的模拟器前端。
+在 Android 手机上运行 RISC-V 与 ESP32 固件的模拟器 App。
 
-导入固件 → 一键运行 → 看串口日志 → 打包分享。
+导入固件 → 选择引擎 → 一键运行 → 看串口日志 / 画面 → 打包分享。
 
-## 特性
+## 功能
 
-- **一键导入固件**：从文件管理器选 ELF / bin，自动复制到私有目录
-- **参数可调**：machine、CPU 类型、内存、SMP、内核命令行、BIOS、initrd
-- **串口日志实时显示**：等宽字体，错误行自动高亮
-- **日志一键打包**：生成 zip，含设备信息、完整命令行、全部输出，可直接分享
-- **引擎可替换**：默认 QEMU，也支持 Renode / Spike（手动导入）
-- **前台服务保活**：长时间模拟不被系统杀掉
+- **两种引擎**：
+  - QEMU (RISC-V) 11.1.4：`virt`、`sifive_u`、`sifive_e`、`spike`、
+    `microchip-icicle-kit`、`shakti_c`、`k230`、`opentitan` 等
+  - QEMU (ESP32 系列) 9.2.2：`esp32`、`esp32s3`（Xtensa）；
+    `esp32c3`、`esp32c5`、`esp32c6`、`esp32c61`、`esp32h2`、`esp32h4`、`esp32p4`（RISC-V）
+- **选择引擎**：主界面可切换引擎，设置页可下载 / 删除 / 设为默认
+- **下载源可选**：GitHub 官方、gh-proxy.com、gh-proxy.org、ghfast.top、
+  ghproxy.net、自定义代理前缀
+- **下载有反馈**：进度条、进度文本、成功/失败 Snackbar/Toast
+- **参数页**：固件、机型（可手填）、CPU、内存、SMP、append、VNC 端口、
+  音频、串口；**高级参数默认折叠**，展开后才显示
+- **自定义外设 / 硬件**：用 `-device`、`-drive`、`-netdev` 等自定义参数
+- **设置页**：明暗主题（跟随系统 / 浅色 / 深色）、下载源、引擎管理、关于
+- **日志**：实时显示、错误行高亮、一键打包 zip 分享
+- **前台服务**：长时间模拟不被系统杀
+- **图标与界面素材**：Material Symbols（Apache-2.0）+ Material 3 组件。
+  启动图标前景使用 Material Symbols 的 `memory`
+
+## 文档
+
+- [支持的固件与设备](docs/SUPPORTED.md)：扩展名、机型、外设、ESP32 固件准备
+- [项目规范](docs/SPEC.md)：引擎包、下载源、命令行、配置、界面、发布规范
 
 ## 技术选型
 
-| 部分 | 方案 | 原因 |
-|---|---|---|
-| 模拟引擎 | 自编译 QEMU 11.1.4 | 只保留 riscv32/riscv64 softmmu，体积约 20MB |
-| 画面输出 | QEMU VNC 服务 + App 内嵌客户端 | 不依赖 GUI 后端，本地 socket 零延迟 |
-| 音频输出 | QEMU wav 后端写 FIFO | 避开 Android 上不可用的 ALSA |
-| 日志采集 | 捕获 QEMU stdout | 串口 `-serial stdio` 直接进日志 |
-| 构建 | GitHub Actions + NDK r27b | 本机无法编译 Android（空间/网络受限） |
+| 部分 | 方案 |
+|---|---|
+| 引擎 | 自编译 QEMU；RISC-V 用官方 11.1.4，ESP32 用 Espressif QEMU 9.2.2 |
+| 画面 | QEMU VNC 服务 + App 内嵌 RFB 客户端 |
+| 音频 | QEMU wav 后端写文件 → AudioTrack 播放 |
+| 日志 | 捕获 stdout；`-serial stdio` 进日志；zip 打包 |
+| 构建 | GitHub Actions + NDK r27b |
 
 ## 架构
 
 ```
 ┌─────────────────────────────────────────┐
-│  Android App (Kotlin)                   │
-│                                         │
+│ Android App (Kotlin)                    │
 │  MainActivity ── MainViewModel          │
-│       │              │                  │
-│       │              ├── EngineManager  │  引擎下载/解压/校验
-│       │              ├── QemuProcess    │  子进程 + 日志流
-│       │              └── LogPacker      │  日志打包
-│       │                                 │
-│       └── LogAdapter (RecyclerView)     │  实时日志
-│                                         │
-│  EmulationService (前台服务)            │  保活 + 通知
+│    │                ├── EngineManager   │ 引擎下载/解压/校验
+│    │                ├── QemuProcess     │ 子进程 + 日志流
+│    │                └── LogPacker       │ 日志打包
+│    ├── SettingsActivity                 │ 主题/下载源/引擎
+│    └── LogAdapter (RecyclerView)        │
+│  EmulationService (前台服务)             │
 └────────────────┬────────────────────────┘
                  │ ProcessBuilder
                  ▼
 ┌─────────────────────────────────────────┐
-│  qemu-system-riscv64 (NDK 编译)         │
-│    -kernel firmware.elf                 │
-│    -serial stdio      → 日志            │
-│    -vnc 127.0.0.1:0    → 画面            │
-│    -audiodev wav       → FIFO → 音频    │
+│ qemu-system-riscv64/32/xtensa           │
+│   -kernel/.bin → -drive if=mtd          │
+│   -serial stdio   → 日志                │
+│   -vnc 127.0.0.1:0 → 画面                │
+│   -audiodev wav   → audio.wav → 音频    │
 └─────────────────────────────────────────┘
 ```
 
@@ -54,86 +67,86 @@
 
 ```
 RiscVForge/
-├── .github/workflows/build.yml     CI：编译引擎 + APK + 发布
+├── .github/workflows/build.yml     CI：两个引擎 + APK + 发布
 ├── engine/
-│   └── build-android.sh            QEMU 交叉编译脚本
+│   ├── build-android.sh            QEMU 交叉编译（upstream / espressif）
+│   ├── build-deps.sh               交叉编译 glib/pixman/libjpeg/dtc 等
+│   └── patch-*.py                  QEMU/glib 补丁
 ├── app/
 │   ├── build.gradle.kts
 │   └── src/main/
 │       ├── java/dev/riscvforge/app/
-│       │   ├── engine/             引擎管理、QEMU 进程、前台服务
+│       │   ├── engine/             引擎管理、QEMU 进程、机型清单
+│       │   ├── settings/           SettingsStore
 │       │   ├── log/                日志打包
-│       │   └── ui/                 界面
-│       ├── res/                    资源
+│       │   ├── ui/                 Main / Settings / Log
+│       │   ├── vnc/                VNC 客户端
+│       │   └── audio/              wav 播放
+│       ├── res/                    Material 3 布局、矢量图标
 │       └── AndroidManifest.xml
-└── scripts/                        辅助脚本
+├── docs/
+│   ├── SUPPORTED.md                支持的固件与设备
+│   └── SPEC.md                     规范
+└── scripts/
 ```
 
 ## 构建
 
-### 云端（推荐）
+### 云端
 
-推送到 GitHub 后 Actions 自动构建：
-
-1. 打 tag 触发 Release：`git tag v0.1.0 && git push --tags`
-2. 在 Release 页下载 APK 和引擎包
-
-首次构建约 **50 分钟**（引擎编译占大部分），之后有缓存约 **8 分钟**。
-
-### 本地（需要 Android SDK + NDK）
+推送到 GitHub 后 Actions 自动构建；打 tag 触发 Release：
 
 ```bash
-# 1. 编译引擎
+git tag v0.2.0 && git push --tags
+```
+
+Release 会包含 APK、`riscvforge-engine-arm64-v8a.zip`、
+`riscvforge-esp-engine-arm64-v8a.zip`。
+
+### 本地
+
+```bash
+# 1. 编译引擎（RISC-V）
 export ANDROID_NDK=/path/to/ndk
 ./engine/build-android.sh ./engine/out
 
-# 2. 编译 APK
-cd app
+# 2. 编译引擎（ESP32）
+QEMU_FLAVOR=espressif QEMU_VERSION=9.2.2 ESP_TAG=esp-develop-9.2.2-20261109 \
+  ./engine/build-android.sh ./engine/out
+
+# 3. 编译 APK
 ./gradlew assembleRelease
 ```
 
-## 引擎说明
-
-引擎包结构：
+## 引擎包结构
 
 ```
-riscvforge-engine-arm64-v8a.zip
-├── bin/
-│   ├── qemu-system-riscv64
-│   └── qemu-system-riscv32
-└── share/qemu/
-    ├── opensbi-riscv64-generic-fw_dynamic.bin
-    ├── opensbi-riscv32-generic-fw_dynamic.bin
-    └── keymaps/
+riscvforge-engine-arm64-v8a.zip     （RISC-V）
+├── bin/qemu-system-riscv64
+├── bin/qemu-system-riscv32
+└── share/qemu/opensbi-*.bin + keymaps/
+
+riscvforge-esp-engine-arm64-v8a.zip （ESP32）
+├── bin/qemu-system-riscv32
+├── bin/qemu-system-xtensa
+└── share/qemu/...
 ```
 
-App 首次启动时下载到 `files/engines/qemu-riscv/`，也可手动放入。
-
-### 换成其他引擎
-
-Renode 和 Spike 需要手动导入（它们的体积和依赖不适合自动下载）：
-
-- **Renode**：下载 [linux-arm64 便携版](https://github.com/renode/renode/releases)，
-  解包后把 `renode` 和依赖放进 `bin/`
-- **Spike**：需要自己交叉编译到 Android，或通过 Termux 安装后提取
+App 首次启动时若 APK 内置了对应引擎包会自动安装；
+否则到「设置 → 引擎管理」下载，安装到 `files/engines/<id>/`，写入 `.installed`。
 
 ## 已知限制
 
-- **画面取决于固件**：固件没初始化 GPU/帧缓冲，VNC 就是黑屏。这是固件能力问题，不是 App 的问题
-- **音频取决于固件**：同理，固件得驱动 virtio-sound 才有声音
-- **仅 arm64-v8a**：armeabi-v7a 未编译（QEMU 在 32 位 Android 上问题较多）
-- **VNC 客户端待实现**：第一版只起了 VNC 服务，内嵌客户端在路线图里
+- 仅 `arm64-v8a`，Android 8.0+；`targetSdk 28` 是为了能执行私有目录里的引擎
+- ESP32 的 WiFi / 蓝牙不模拟；ESP32-C2 / S2 / E2 没有 Espressif QEMU 机型
+- 画面和音频取决于固件是否初始化相应设备
+- Renode / Spike 尚未提供自动下载（只保留了引擎清单里的位置）
+- VNC 客户端为手写 RFB 3.8（Raw / CopyRect），不支持的编码会降级等新画面
 
-## 路线图
+## 开源与许可
 
-- [x] 引擎编译脚本 + CI
-- [x] 固件导入 / 参数配置 / 日志 / 打包
-- [ ] 内嵌 VNC 客户端（显示画面）
-- [ ] 音频播放（读 FIFO → AudioTrack）
-- [ ] 引擎切换 UI（Renode / Spike）
-- [ ] 保存/加载参数预设
-- [ ] 固件库管理
-
-## 许可证
-
-Apache-2.0。QEMU 本体是 GPL-2.0，作为独立可执行文件分发。
+- App 代码：Apache-2.0
+- QEMU：GPL-2.0，作为独立可执行文件分发；Espressif QEMU 分支同样 GPL-2.0
+- Material Components for Android / AndroidX：Apache-2.0
+- 图标：Material Symbols（Google，Apache-2.0），https://fonts.google.com/icons
+- OpenSBI：BSD-2-Clause
