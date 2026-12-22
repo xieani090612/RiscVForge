@@ -281,6 +281,7 @@ export PKG_CONFIG="$PKGCONFIG_WRAP"
 # cc.has_function('shm_open') 失败去 find_library('rt')，找不到就报错。
 # 这里给 meson.build 打个补丁，Android 下跳过 librt 查找。
 python3 "$SCRIPT_DIR/patch-qemu-rt.py" "$SRC/meson.build" || warn "librt 补丁失败"
+python3 "$SCRIPT_DIR/patch-qemu-android-extra.py" "$SRC" || warn "Android 额外补丁失败"
 
 BUILD="$WORK/build-$ABI"
 rm -rf "$BUILD"; mkdir -p "$BUILD"; cd "$BUILD"
@@ -346,7 +347,7 @@ log "configure (只编 riscv32 + riscv64)"
 
 # ---------------------------------------------------------------- 编译
 log "编译 (jobs=$JOBS)，预计 20-40 分钟"
-ninja -j"$JOBS" || die "编译失败"
+ninja -j"$JOBS" -k 0 || die "编译失败"
 
 # ---------------------------------------------------------------- 收集产物
 log "收集产物"

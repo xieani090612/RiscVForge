@@ -42,7 +42,7 @@ jobs:
       - name: 缓存 QEMU 源码
         uses: actions/cache@v4
         with:
-          path: engine/work/qemu-${{ env.QEMU_VERSION }}.tar.xz
+          path: work/qemu-${{ env.QEMU_VERSION }}.tar.xz
           key: qemu-src-${{ env.QEMU_VERSION }}
 
       - name: 缓存 Android NDK
@@ -71,7 +71,7 @@ jobs:
       - name: 缓存依赖库
         uses: actions/cache@v4
         with:
-          path: engine/work/deps
+          path: work/deps
           key: deps-upstream-${{ hashFiles('engine/build-deps.sh', 'engine/patch-glib-iconv.py') }}
           restore-keys: |
             deps-upstream-
@@ -129,7 +129,7 @@ jobs:
       - name: 缓存 ESP QEMU 源码
         uses: actions/cache@v4
         with:
-          path: engine/work/qemu-esp_develop_9.2.2_20261109-src.tar.xz
+          path: work/qemu-esp_develop_9.2.2_20261109-src.tar.xz
           key: qemu-esp-src-9.2.2-20261109
 
       - name: 缓存 Android NDK
@@ -158,7 +158,7 @@ jobs:
       - name: 缓存依赖库
         uses: actions/cache@v4
         with:
-          path: engine/work/deps
+          path: work/deps
           key: deps-espressif-${{ hashFiles('engine/build-deps.sh', 'engine/patch-glib-iconv.py') }}
           restore-keys: |
             deps-espressif-
