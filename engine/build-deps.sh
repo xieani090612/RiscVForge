@@ -354,6 +354,31 @@ build_gpg_error() {
         "https://mirrors.dotsrc.org/gcrypt/libgpg-error/$tarball"
     local b="$BUILD_DIR/gpg-error"; rm -rf "$b"; mkdir -p "$b"
     tar xf "$SRC_DIR/$tarball" -C "$b" --strip-components=1
+    # 上游没有 aarch64 Android 的 lock object 定义；用 Termux 在真机上生成的版本。
+    # configure 规范化后的 host_os 是 linux-android，mkheader 会找
+    # src/syscfg/lock-obj-pub.linux-android.h；同时放一份 Termux 命名形式兜底。
+    cat > "$b/src/syscfg/lock-obj-pub.linux-android.h" <<'LOCKHDR'
+## lock-obj-pub.aarch64-unknown-linux-android.h (from termux-packages, generated on device)
+typedef struct
+{
+  long _vers;
+  union {
+    volatile char _priv[40];
+    long _x_align;
+    long *_xp_align;
+  } u;
+} gpgrt_lock_t;
+
+#define GPGRT_LOCK_INITIALIZER {1,{{0,0,0,0,0,0,0,0, \
+                                    0,0,0,0,0,0,0,0, \
+                                    0,0,0,0,0,0,0,0, \
+                                    0,0,0,0,0,0,0,0, \
+                                    0,0,0,0,0,0,0,0}}}
+LOCKHDR
+    cp "$b/src/syscfg/lock-obj-pub.linux-android.h" \
+       "$b/src/syscfg/lock-obj-pub.aarch64-unknown-linux-android.h"
+    # Termux 同样要禁用 USE_POSIX_THREADS_WEAK，否则 Android 上链接/运行会出问题
+    sed -i 's/USE_POSIX_THREADS_WEAK/DONT_USE_POSIX_THREADS_WEAK/g' "$b/configure"
     ( cd "$b"
       ./configure --host="$TRIPLE" --prefix="$PREFIX" \
         --disable-shared --enable-static --disable-doc --disable-nls \
@@ -380,7 +405,8 @@ build_gcrypt() {
     ( cd "$b"
       ./configure --host="$TRIPLE" --prefix="$PREFIX" \
         --disable-shared --enable-static --disable-doc \
-        --disable-tests --disable-asm \
+        --disable-tests --disable-asm --disable-jent-support \
+        ac_cv_func_getrandom=no ac_cv_func_getentropy=no \
         --with-libgpg-error-prefix="$PREFIX" \
         > "$BUILD_DIR/gcrypt-conf.log" 2>&1 \
         || { echo "--- libgcrypt configure 失败 ---"; tail -30 "$BUILD_DIR/gcrypt-conf.log"; exit 1; }
