@@ -1,12 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Material Symbols "memory" (Apache-2.0), 用作启动图标前景 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="108dp" android:height="108dp"
-    android:viewportWidth="108" android:viewportHeight="108">
-    <!-- 简化的 RISC-V 芯片图标 -->
-    <path android:fillColor="#FFFFFF"
-        android:pathData="M38,34h32v6h-13v8h11l4,10h-8l-3,-7h-4v7h-6V34zM44,40v6h6v-6h-6z"/>
-    <path android:fillColor="#FFFFFF"
-        android:pathData="M30,58h48v4h-48z"/>
-    <path android:fillColor="#FFFFFF"
-        android:pathData="M34,66h40v6h-40z"/>
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="960"
+    android:viewportHeight="960">
+    <group android:translateY="960">
+        <group android:pivotX="480" android:pivotY="480" android:scaleX="0.62" android:scaleY="0.62">
+            <path android:fillColor="#FFFFFF" android:pathData="M360-360v-240h240v240H360Zm80-80h80v-80h-80v80Zm-80 320v-80h-80q-33 0-56.5-23.5T200-280v-80h-80v-80h80v-80h-80v-80h80v-80q0-33 23.5-56.5T280-760h80v-80h80v80h80v-80h80v80h80q33 0 56.5 23.5T760-680v80h80v80h-80v80h80v80h-80v80q0 33-23.5 56.5T680-200h-80v80h-80v-80h-80v80h-80Zm320-160v-400H280v400h400ZM480-480Z"/>
+        </group>
+    </group>
 </vector>

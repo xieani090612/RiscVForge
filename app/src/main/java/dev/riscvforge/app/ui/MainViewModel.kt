@@ -5,17 +5,22 @@ import android.content.Intent
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import dev.riscvforge.app.audio.AudioPlayer
+import dev.riscvforge.app.engine.DownloadSources
 import dev.riscvforge.app.engine.EmulationService
 import dev.riscvforge.app.engine.EngineCatalog
+import dev.riscvforge.app.engine.EngineInfo
 import dev.riscvforge.app.engine.EngineManager
 import dev.riscvforge.app.engine.QemuProcess
 import dev.riscvforge.app.engine.RunConfig
 import dev.riscvforge.app.engine.RunState
-import dev.riscvforge.app.audio.AudioPlayer
 import dev.riscvforge.app.log.LogPacker
+import dev.riscvforge.app.settings.SettingsStore
 import dev.riscvforge.app.vnc.VncClient
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
@@ -24,11 +29,15 @@ import java.io.File
 
 class MainViewModel(private val ctx: Context) : ViewModel() {
 
+    private val settings = SettingsStore(ctx)
     private val engines = EngineManager(ctx)
     private val qemu = QemuProcess(ctx)
     private val packer = LogPacker(ctx)
 
-    private val _config = MutableStateFlow(RunConfig())
+    private val _selectedEngineId = MutableStateFlow(settings.defaultEngineId)
+    val selectedEngineId: StateFlow<String> = _selectedEngineId.asStateFlow()
+
+    private val _config = MutableStateFlow(defaultConfig(_selectedEngineId.value))
     val config: StateFlow<RunConfig> = _config.asStateFlow()
 
     val state: StateFlow<RunState> = qemu.state
@@ -37,12 +46,19 @@ class MainViewModel(private val ctx: Context) : ViewModel() {
     private val _engineReady = MutableStateFlow(false)
     val engineReady: StateFlow<Boolean> = _engineReady.asStateFlow()
 
+    private val _installProgress = MutableStateFlow(-1)
+    val installProgress: StateFlow<Int> = _installProgress.asStateFlow()
+
+    private val _installing = MutableStateFlow(false)
+    val installing: StateFlow<Boolean> = _installing.asStateFlow()
+
+    /** 一次性提示（Snackbar 用）。 */
+    private val _message = MutableSharedFlow<String>(extraBufferCapacity = 16)
+    val message: SharedFlow<String> = _message
+
     /** 启动前的本地校验错误提示。 */
     private val _lastError = MutableStateFlow<String?>(null)
     val lastError: StateFlow<String?> = _lastError.asStateFlow()
-
-    private val _installProgress = MutableStateFlow(-1)
-    val installProgress: StateFlow<Int> = _installProgress.asStateFlow()
 
     // ---- VNC ----
     private var vnc: VncClient? = null
@@ -56,31 +72,146 @@ class MainViewModel(private val ctx: Context) : ViewModel() {
 
     private val firmwareDir: File get() = File(ctx.filesDir, "firmware").apply { mkdirs() }
 
+    private fun defaultCpu(arch: String): String = when (arch) {
+        "riscv64" -> "rv64"
+        "riscv32" -> "rv32"
+        else -> "max"
+    }
+
+    private fun defaultConfig(engineId: String): RunConfig {
+        val engine = EngineCatalog.byId(engineId)
+        val m = engine.defaultMachine
+        return RunConfig(
+            machine = m.id,
+            arch = m.arch,
+            cpu = defaultCpu(m.arch),
+            vncEnabled = !engine.isEsp,
+            audioEnabled = false,
+            serialToStdout = true,
+        )
+    }
+
+    // ---------------------------------------------------------------- 引擎
     fun bootstrap() {
-        val id = EngineCatalog.DEFAULT_ID
-        if (engines.binaryFor(id) != null) {
-            _engineReady.value = true
-            return
-        }
-        // APK 里内置了引擎包就直接装，省得联网
+        syncSettings()
+        if (_engineReady.value) return
         viewModelScope.launch {
-            val asset = bundledAssetName()
+            val engine = EngineCatalog.byId(_selectedEngineId.value)
+            val asset = bundledAssetName(engine)
             if (asset != null) {
-                _installProgress.value = 0
-                val r = engines.installFromAssets(asset, id)
-                _installProgress.value = -1
-                _engineReady.value = r.isSuccess
-            } else {
-                _engineReady.value = false
+                _installing.value = true
+                _message.tryEmit("检测到内置引擎包，正在安装…")
+                val r = engines.installFromAssets(asset, engine.id)
+                _installing.value = false
+                _message.tryEmit(
+                    if (r.isSuccess) "内置引擎安装完成"
+                    else "内置引擎安装失败：${r.exceptionOrNull()?.message ?: "未知错误"}"
+                )
+                refreshEngineState()
             }
         }
     }
 
-    /** 检查 APK assets 里是否带了引擎包。 */
-    private fun bundledAssetName(): String? = runCatching {
-        ctx.assets.list("engine")?.firstOrNull { it.endsWith(".zip") }
+    private fun bundledAssetName(engine: EngineInfo): String? = runCatching {
+        ctx.assets.list("engine")?.firstOrNull { it == engine.assetName }
             ?.let { "engine/$it" }
     }.getOrNull()
+
+    /** 从设置页返回后同步默认引擎等设置。 */
+    fun syncSettings() {
+        val id = EngineCatalog.ALL.firstOrNull { it.id == settings.defaultEngineId }?.id
+            ?: EngineCatalog.DEFAULT_ID
+        if (_selectedEngineId.value != id) {
+            _selectedEngineId.value = id
+            val engine = EngineCatalog.byId(id)
+            val cur = _config.value
+            val m = engine.machines.firstOrNull { it.id == cur.machine } ?: engine.defaultMachine
+            _config.value = cur.copy(
+                machine = m.id,
+                arch = m.arch,
+                cpu = defaultCpu(m.arch),
+                vncEnabled = if (engine.isEsp) false else cur.vncEnabled,
+                audioEnabled = if (engine.isEsp) false else cur.audioEnabled,
+            )
+        }
+        refreshEngineState()
+    }
+
+    fun refreshEngineState() {
+        val cfg = _config.value
+        _engineReady.value = engines.binaryFor(_selectedEngineId.value, cfg.machine, cfg.arch) != null
+    }
+
+    fun isEngineInstalled(id: String): Boolean = engines.isInstalled(id)
+
+    fun selectEngine(id: String) {
+        val engine = EngineCatalog.byId(id)
+        settings.defaultEngineId = engine.id
+        _selectedEngineId.value = engine.id
+        val m = engine.defaultMachine
+        _config.value = _config.value.copy(
+            machine = m.id,
+            arch = m.arch,
+            cpu = defaultCpu(m.arch),
+            vncEnabled = if (engine.isEsp) false else _config.value.vncEnabled,
+            audioEnabled = if (engine.isEsp) false else _config.value.audioEnabled,
+        )
+        refreshEngineState()
+        _message.tryEmit(
+            if (engines.isInstalled(engine.id)) "已切换到 ${engine.displayName}"
+            else "已选择 ${engine.displayName}，请先下载引擎"
+        )
+    }
+
+    /** 用户从机型列表选择机型：同时切 arch/cpu。 */
+    fun selectMachine(machine: String, arch: String) {
+        _config.value = _config.value.copy(machine = machine, arch = arch, cpu = defaultCpu(arch))
+        refreshEngineState()
+    }
+
+    /** 用户手动输入机型名时，按引擎清单推断架构。 */
+    fun applyMachineName(name: String) {
+        val engine = EngineCatalog.byId(_selectedEngineId.value)
+        val matches = engine.machines.filter { it.id == name }
+        if (matches.isEmpty()) return
+        val chosen = matches.firstOrNull { it.arch == _config.value.arch } ?: matches.first()
+        if (chosen.arch != _config.value.arch) {
+            _config.value = _config.value.copy(arch = chosen.arch, cpu = defaultCpu(chosen.arch))
+            refreshEngineState()
+        }
+    }
+
+    private fun releaseAssetUrl(engine: EngineInfo): String =
+        "https://github.com/xieani090612/RiscVForge/releases/latest/download/${engine.assetName}"
+
+    /** 下载并安装指定引擎；进度写进 installProgress，结果通过 message 提示。 */
+    fun installEngine(id: String) {
+        if (_installing.value) {
+            _message.tryEmit("已有下载任务进行中，请稍候")
+            return
+        }
+        val engine = EngineCatalog.byId(id)
+        val prefix = settings.effectiveSourcePrefix()
+        val url = DownloadSources.resolve(prefix, releaseAssetUrl(engine))
+        val sourceLabel = if (prefix.isBlank()) "GitHub 官方" else prefix
+        viewModelScope.launch {
+            _installing.value = true
+            _installProgress.value = 0
+            _message.tryEmit("开始下载 ${engine.displayName}（$sourceLabel）…")
+            val r = engines.downloadAndInstall(engine.id, url) { pct ->
+                if (pct in 0..100) _installProgress.value = pct
+            }
+            _installProgress.value = -1
+            _installing.value = false
+            if (r.isSuccess) {
+                _message.tryEmit("${engine.displayName} 安装完成，可以使用")
+            } else {
+                val msg = r.exceptionOrNull()?.message ?: "未知错误"
+                _message.tryEmit("${engine.displayName} 下载失败：$msg。可在设置里换下载源重试")
+            }
+            refreshEngineState()
+        }
+    }
 
     // ---------------------------------------------------------------- 导入
     suspend fun importFirmware(uri: Uri, name: String): File? =
@@ -111,6 +242,7 @@ class MainViewModel(private val ctx: Context) : ViewModel() {
 
     fun updateConfig(block: (RunConfig) -> RunConfig) {
         _config.value = block(_config.value)
+        refreshEngineState()
     }
 
     // ---------------------------------------------------------------- 运行
@@ -120,19 +252,26 @@ class MainViewModel(private val ctx: Context) : ViewModel() {
             _lastError.value = "请先选择固件"
             return
         }
-        val bin = engines.binaryFor(EngineCatalog.DEFAULT_ID)
+        val id = _selectedEngineId.value
+        val engine = EngineCatalog.byId(id)
+        val bin = engines.binaryFor(id, cfg.machine, cfg.arch)
         if (bin == null) {
-            _lastError.value = "引擎未安装"
+            _lastError.value = if (engines.isInstalled(id))
+                "引擎缺少 ${cfg.arch} 架构的二进制，请重新安装引擎"
+            else
+                "引擎「${engine.displayName}」未安装，请先下载"
             return
         }
         _lastError.value = null
         viewModelScope.launch {
             EmulationService.start(ctx)
-            val r = qemu.start(bin, cfg)
+            val r = qemu.start(bin, cfg, engine)
             if (r.isFailure) {
+                _message.tryEmit("启动失败：${r.exceptionOrNull()?.message ?: "未知错误"}")
                 EmulationService.stop(ctx)
                 return@launch
             }
+            _message.tryEmit("已启动 ${cfg.machine}（${engine.displayName}）")
             startVncIfNeeded(cfg)
             startAudioIfNeeded()
             qemu.awaitExit()
@@ -150,9 +289,11 @@ class MainViewModel(private val ctx: Context) : ViewModel() {
             override fun onFrame(pixels: IntArray, width: Int, height: Int) {
                 _vncFrame.value = FrameData(pixels, width, height)
             }
+
             override fun onError(message: String) {
                 _vncConnected.value = false
             }
+
             override fun onConnected(width: Int, height: Int) {
                 _vncConnected.value = true
             }
@@ -180,19 +321,8 @@ class MainViewModel(private val ctx: Context) : ViewModel() {
             stopVnc()
             stopAudio()
             EmulationService.stop(ctx)
+            _message.tryEmit("已停止")
         }
-    }
-
-    // ---------------------------------------------------------------- 引擎
-    suspend fun installDefaultEngine() {
-        val info = EngineCatalog.ALL.first { it.id == EngineCatalog.DEFAULT_ID }
-        val url = info.downloadUrl ?: return
-        _installProgress.value = 0
-        val r = engines.downloadAndInstall(info.id, url) { pct ->
-            _installProgress.value = pct
-        }
-        _installProgress.value = -1
-        _engineReady.value = r.isSuccess && engines.binaryFor(info.id) != null
     }
 
     // ---------------------------------------------------------------- 日志
@@ -200,9 +330,10 @@ class MainViewModel(private val ctx: Context) : ViewModel() {
         val dir = qemu.currentLogDir ?: return null
         val cfg = _config.value
         val meta = mapOf(
-            "引擎" to EngineCatalog.DEFAULT_ID,
+            "引擎" to _selectedEngineId.value,
             "固件" to cfg.firmwarePath,
             "机器" to cfg.machine,
+            "架构" to cfg.arch,
             "CPU" to cfg.cpu,
             "内存" to "${cfg.memoryMb}MB",
             "SMP" to cfg.smp.toString(),

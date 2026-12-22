@@ -14,8 +14,8 @@ android {
         // 执行可写目录（filesDir）里的二进制。我们的引擎是运行时下载到
         // filesDir 再 exec 的，所以必须保持 targetSdk 28（与 Termux 同理）。
         targetSdk = 28
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
         ndk {
             abiFilters += listOf("arm64-v8a")
         }

@@ -15,6 +15,7 @@ import java.util.concurrent.TimeUnit
 data class RunConfig(
     // 机器
     val machine: String = "virt",
+    val arch: String = "riscv64",
     val cpu: String = "rv64",
     val memoryMb: Int = 256,
     val smp: Int = 1,
@@ -42,8 +43,17 @@ data class RunConfig(
     // 额外参数（高级用户手填）
     val extraArgs: String = "",
 
+    // 自定义外设 / 硬件：每条对应一组 "-flag value"
+    val customArgs: List<CustomArg> = emptyList(),
+
     // 驱动器
     val drives: List<DriveConfig> = emptyList(),
+)
+
+/** 一条自定义的 QEMU 参数，例如 flag="-device", value="virtio-net-device,netdev=net0" */
+data class CustomArg(
+    val flag: String = "-device",
+    val value: String = "",
 )
 
 data class DriveConfig(
@@ -94,17 +104,37 @@ class QemuProcess(private val context: Context) {
     val currentLogDir: File? get() = sessionDir
 
     /** 组装命令行。抽出来便于单测和 UI 预览。 */
-    fun buildCommand(binary: File, cfg: RunConfig): List<String> {
+    fun buildCommand(
+        binary: File,
+        cfg: RunConfig,
+        engine: EngineInfo = EngineCatalog.QEMU_RISCV,
+    ): List<String> {
         val cmd = mutableListOf(binary.absolutePath)
-        cmd += listOf("-machine", cfg.machine)
-        cmd += listOf("-cpu", cfg.cpu)
-        cmd += listOf("-m", "${cfg.memoryMb}M")
-        if (cfg.smp > 1) cmd += listOf("-smp", cfg.smp.toString())
+        cmd += listOf("-machine", cfg.machine.ifBlank { engine.defaultMachine.id })
 
-        if (cfg.biosPath.isNotBlank()) cmd += listOf("-bios", cfg.biosPath)
-        if (cfg.firmwarePath.isNotBlank()) cmd += listOf("-kernel", cfg.firmwarePath)
-        if (cfg.initrdPath.isNotBlank()) cmd += listOf("-initrd", cfg.initrdPath)
-        if (cfg.kernelCmdline.isNotBlank()) cmd += listOf("-append", cfg.kernelCmdline)
+        if (engine.isEsp) {
+            // Espressif 分支的 esp32* 机器没有 -cpu / -m / -smp，也不支持 bios/initrd/append。
+            // .bin 是整片 SPI flash 镜像（合并后的 flash 镜像），挂到 mtd 上启动；
+            // .elf 直接作为 kernel 载入（Espressif 分支在机器里用 load_elf 加载）。
+            val fw = cfg.firmwarePath
+            if (fw.isNotBlank()) {
+                if (fw.endsWith(".bin", ignoreCase = true)) {
+                    cmd += listOf("-drive", "file=$fw,if=mtd,format=raw")
+                } else {
+                    cmd += listOf("-kernel", fw)
+                }
+            }
+            if (cfg.biosPath.isNotBlank()) cmd += listOf("-bios", cfg.biosPath)
+        } else {
+            cmd += listOf("-cpu", cfg.cpu)
+            cmd += listOf("-m", "${cfg.memoryMb}M")
+            if (cfg.smp > 1) cmd += listOf("-smp", cfg.smp.toString())
+
+            if (cfg.biosPath.isNotBlank()) cmd += listOf("-bios", cfg.biosPath)
+            if (cfg.firmwarePath.isNotBlank()) cmd += listOf("-kernel", cfg.firmwarePath)
+            if (cfg.initrdPath.isNotBlank()) cmd += listOf("-initrd", cfg.initrdPath)
+            if (cfg.kernelCmdline.isNotBlank()) cmd += listOf("-append", cfg.kernelCmdline)
+        }
 
         // 显示：VNC 服务，由 App 内嵌客户端连接
         if (cfg.vncEnabled) {
@@ -118,7 +148,7 @@ class QemuProcess(private val context: Context) {
         }
 
         // 音频：wav 后端写文件，AudioPlayer 跟随读取
-        if (cfg.audioEnabled) {
+        if (cfg.audioEnabled && engine.supportsAudio) {
             val path = cfg.audioPath.ifBlank { "/dev/null" }
             // streams=1 只启用输出方向：wav 后端不支持录音，不加会刷警告
             cmd += listOf("-audiodev", "wav,id=snd0,path=$path")
@@ -138,6 +168,15 @@ class QemuProcess(private val context: Context) {
                 "-drive",
                 "file=${d.imagePath},format=${d.format},if=${d.iface}$ro"
             )
+        }
+
+        // 自定义外设 / 硬件（-device / -drive / -netdev / -chardev ...）
+        cfg.customArgs.forEach { arg ->
+            val flag = arg.flag.trim()
+            if (flag.startsWith("-")) {
+                cmd += flag
+                if (arg.value.isNotBlank()) cmd += splitArgs(arg.value)
+            }
         }
 
         if (cfg.extraArgs.isNotBlank()) {
@@ -167,7 +206,11 @@ class QemuProcess(private val context: Context) {
         return out
     }
 
-    suspend fun start(binary: File, cfg: RunConfig): Result<Unit> = withContext(Dispatchers.IO) {
+    suspend fun start(
+        binary: File,
+        cfg: RunConfig,
+        engine: EngineInfo = EngineCatalog.QEMU_RISCV,
+    ): Result<Unit> = withContext(Dispatchers.IO) {
         if (process?.isAlive == true) {
             return@withContext Result.failure(IllegalStateException("已有实例在运行"))
         }
@@ -188,7 +231,7 @@ class QemuProcess(private val context: Context) {
             else cfg
             audioFile = if (effectiveCfg.audioEnabled) File(effectiveCfg.audioPath) else null
 
-            val cmd = buildCommand(binary, effectiveCfg)
+            val cmd = buildCommand(binary, effectiveCfg, engine)
             val cmdLine = cmd.joinToString(" ") { if (it.contains(' ')) "\"$it\"" else it }
             _state.value = RunState.Starting(cmdLine)
             emit("$ $cmdLine")

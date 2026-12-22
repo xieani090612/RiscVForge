@@ -16,7 +16,30 @@ set -euo pipefail
 # 脚本自身目录（后面会 cd 到别处，必须先固定成绝对路径）
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-QEMU_VERSION="${QEMU_VERSION:-11.1.4}"
+# 引擎分支：
+#   upstream   → 官方 QEMU，机器 virt / sifive_* / spike ...（riscv32 + riscv64）
+#   espressif  → Espressif QEMU 分支，机器 esp32 / esp32s3 / esp32c3 ...（riscv32 + xtensa）
+QEMU_FLAVOR="${QEMU_FLAVOR:-upstream}"
+
+if [[ "$QEMU_FLAVOR" == "espressif" ]]; then
+    QEMU_VERSION="${QEMU_VERSION:-9.2.2}"
+    ESP_TAG="${ESP_TAG:-esp-develop-9.2.2-20261109}"
+    SRC_ARCHIVE_NAME="qemu-esp_develop_9.2.2_20261109-src.tar.xz"
+    SRC_DIR_NAME="qemu-esp_develop_9.2.2_20261109-src"
+    SRC_URL="https://github.com/espressif/qemu/releases/download/$ESP_TAG/$SRC_ARCHIVE_NAME"
+    TARGETS="riscv32-softmmu,xtensa-softmmu"
+    ENGINE_ID="esp"
+    REQUIRED_BINARIES=(qemu-system-riscv32 qemu-system-xtensa)
+else
+    QEMU_VERSION="${QEMU_VERSION:-11.1.4}"
+    SRC_ARCHIVE_NAME="qemu-$QEMU_VERSION.tar.xz"
+    SRC_DIR_NAME="qemu-$QEMU_VERSION"
+    SRC_URL="https://download.qemu.org/$SRC_ARCHIVE_NAME"
+    TARGETS="riscv64-softmmu,riscv32-softmmu"
+    ENGINE_ID=""
+    REQUIRED_BINARIES=(qemu-system-riscv64)
+fi
+
 ABI="${ABI:-arm64-v8a}"
 API="${API:-28}"
 OUT_DIR="${1:-$PWD/out}"
@@ -48,7 +71,7 @@ done
 [[ -n "$TOOLCHAIN" ]] || die "NDK toolchain 目录不存在"
 
 log "NDK: $ANDROID_NDK"
-log "QEMU: $QEMU_VERSION    ABI: $ABI    API: $API"
+log "QEMU: $QEMU_VERSION ($QEMU_FLAVOR)    ABI: $ABI    API: $API"
 
 # ---------------------------------------------------------------- 工作目录
 WORK="${WORK_DIR:-$PWD/work}"
@@ -56,16 +79,15 @@ mkdir -p "$WORK" "$OUT_DIR"
 cd "$WORK"
 
 # ---------------------------------------------------------------- 源码
-if [[ ! -f "qemu-$QEMU_VERSION.tar.xz" ]]; then
-    log "下载 QEMU $QEMU_VERSION 源码 (约 140MB)"
-    curl -fL --retry 5 --retry-delay 3 -o "qemu-$QEMU_VERSION.tar.xz" \
-        "https://download.qemu.org/qemu-$QEMU_VERSION.tar.xz"
+if [[ ! -f "$SRC_ARCHIVE_NAME" ]]; then
+    log "下载 QEMU $QEMU_VERSION ($QEMU_FLAVOR) 源码"
+    curl -fL --retry 5 --retry-delay 3 -o "$SRC_ARCHIVE_NAME" "$SRC_URL"
 fi
-if [[ ! -d "qemu-$QEMU_VERSION" ]]; then
+if [[ ! -d "$SRC_DIR_NAME" ]]; then
     log "解压源码"
-    tar xf "qemu-$QEMU_VERSION.tar.xz"
+    tar xf "$SRC_ARCHIVE_NAME"
 fi
-SRC="$WORK/qemu-$QEMU_VERSION"
+SRC="$WORK/$SRC_DIR_NAME"
 
 # ---------------------------------------------------------------- 补丁
 # 注意：Termux 仓库里 x11-packages/qemu-system-x86-64/ 下的是符号链接（内容是相对路径），
@@ -275,7 +297,7 @@ log "configure (只编 riscv32 + riscv64)"
     --cross-prefix="$TOOLCHAIN/bin/llvm-" \
     --extra-cflags="$CFLAGS_EXTRA" \
     --extra-ldflags="$LDFLAGS_EXTRA" \
-    --target-list="riscv64-softmmu,riscv32-softmmu" \
+    --target-list="$TARGETS" \
     --prefix="$OUT_DIR/stage" \
     --disable-stack-protector \
     --enable-vnc \
@@ -326,10 +348,12 @@ log "收集产物"
 STAGE="$OUT_DIR/stage"
 rm -rf "$STAGE"; mkdir -p "$STAGE/bin" "$STAGE/share/qemu"
 
-for t in riscv64 riscv32; do
+for t in riscv64 riscv32 xtensa; do
     [[ -f "qemu-system-$t" ]] && cp "qemu-system-$t" "$STAGE/bin/"
 done
-[[ -f "$STAGE/bin/qemu-system-riscv64" ]] || die "没有生成 qemu-system-riscv64"
+for b in "${REQUIRED_BINARIES[@]}"; do
+    [[ -f "$STAGE/bin/$b" ]] || die "没有生成 $b"
+done
 
 # 运行时数据（OpenSBI 固件、按键映射）
 for f in "$SRC"/pc-bios/opensbi-riscv64-generic-fw_dynamic.bin \
@@ -343,7 +367,7 @@ done
 
 # ---------------------------------------------------------------- 打包
 cd "$STAGE"
-PKG="$OUT_DIR/riscvforge-engine-$ABI.zip"
+PKG="$OUT_DIR/riscvforge${ENGINE_ID:+-$ENGINE_ID}-engine-$ABI.zip"
 rm -f "$PKG"
 if command -v zip >/dev/null; then
     zip -qr "$PKG" . -x '*.debug'

@@ -45,18 +45,28 @@ jobs:
           path: engine/work/qemu-${{ env.QEMU_VERSION }}.tar.xz
           key: qemu-src-${{ env.QEMU_VERSION }}
 
+      - name: 缓存 Android NDK
+        id: ndk-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/ndk
+          key: android-ndk-r27b-linux
+
       - name: 下载 Android NDK
+        if: steps.ndk-cache.outputs.cache-hit != 'true'
         run: |
           NDK_VER=r27b
           NDK_ZIP=android-ndk-$NDK_VER-linux.zip
-          if [ ! -d "$HOME/ndk" ]; then
-            curl -fL --retry 5 -o /tmp/ndk.zip \
-              "https://dl.google.com/android/repository/$NDK_ZIP"
-            mkdir -p "$HOME/ndk"
-            unzip -q /tmp/ndk.zip -d "$HOME/ndk"
-          fi
-          echo "ANDROID_NDK=$HOME/ndk/android-ndk-$NDK_VER" >> $GITHUB_ENV
-          echo "NDK 就绪: $HOME/ndk/android-ndk-$NDK_VER"
+          curl -fL --retry 5 -o /tmp/ndk.zip \
+            "https://dl.google.com/android/repository/$NDK_ZIP"
+          mkdir -p "${{ runner.temp }}/ndk"
+          unzip -q /tmp/ndk.zip -d "${{ runner.temp }}/ndk"
+
+      - name: 设置 NDK 环境变量
+        run: |
+          NDK_VER=r27b
+          echo "ANDROID_NDK=${{ runner.temp }}/ndk/android-ndk-$NDK_VER" >> $GITHUB_ENV
+          echo "NDK 就绪: ${{ runner.temp }}/ndk/android-ndk-$NDK_VER"
 
       - name: 缓存编译结果
         id: engine-cache
@@ -86,10 +96,87 @@ jobs:
           path: engine/out/riscvforge-engine-arm64-v8a.zip
           retention-days: 30
 
+  # ---------------------------------------------------------------- ESP32 引擎
+  engine-esp:
+    name: 编译 QEMU ESP32 引擎 (arm64)
+    if: ${{ !inputs.skip_engine }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      QEMU_FLAVOR: espressif
+      QEMU_VERSION: '9.2.2'
+      ESP_TAG: esp-develop-9.2.2-20261109
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 安装构建依赖
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends \
+            build-essential ninja-build pkg-config zlib1g-dev \
+            libpixman-1-dev device-tree-compiler curl python3 zip
+
+      - name: 缓存 ESP QEMU 源码
+        uses: actions/cache@v4
+        with:
+          path: engine/work/qemu-esp_develop_9.2.2_20261109-src.tar.xz
+          key: qemu-esp-src-9.2.2-20261109
+
+      - name: 缓存 Android NDK
+        id: ndk-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/ndk
+          key: android-ndk-r27b-linux
+
+      - name: 下载 Android NDK
+        if: steps.ndk-cache.outputs.cache-hit != 'true'
+        run: |
+          NDK_VER=r27b
+          NDK_ZIP=android-ndk-$NDK_VER-linux.zip
+          curl -fL --retry 5 -o /tmp/ndk.zip \
+            "https://dl.google.com/android/repository/$NDK_ZIP"
+          mkdir -p "${{ runner.temp }}/ndk"
+          unzip -q /tmp/ndk.zip -d "${{ runner.temp }}/ndk"
+
+      - name: 设置 NDK 环境变量
+        run: |
+          NDK_VER=r27b
+          echo "ANDROID_NDK=${{ runner.temp }}/ndk/android-ndk-$NDK_VER" >> $GITHUB_ENV
+          echo "NDK 就绪: ${{ runner.temp }}/ndk/android-ndk-$NDK_VER"
+
+      - name: 缓存编译结果
+        id: engine-cache
+        uses: actions/cache@v4
+        with:
+          path: engine/out/riscvforge-esp-engine-arm64-v8a.zip
+          key: engine-esp-${{ env.QEMU_VERSION }}-${{ hashFiles('engine/build-android.sh', 'engine/build-deps.sh', 'engine/patch-*.py', 'engine/patches/**') }}
+
+      - name: 交叉编译 QEMU (espressif)
+        if: steps.engine-cache.outputs.cache-hit != 'true'
+        env:
+          JOBS: 4
+        run: |
+          chmod +x engine/build-android.sh
+          ./engine/build-android.sh "$PWD/engine/out"
+
+      - name: 检查产物
+        run: |
+          ls -lh engine/out/
+          test -f engine/out/riscvforge-esp-engine-arm64-v8a.zip || { echo "产物缺失"; exit 1; }
+          unzip -l engine/out/riscvforge-esp-engine-arm64-v8a.zip | head -20
+
+      - name: 上传 ESP 引擎
+        uses: actions/upload-artifact@v4
+        with:
+          name: engine-esp-arm64
+          path: engine/out/riscvforge-esp-engine-arm64-v8a.zip
+          retention-days: 30
+
   # ---------------------------------------------------------------- APK
   apk:
     name: 编译 APK
-    needs: [engine]
+    needs: [engine, engine-esp]
     if: ${{ always() && (needs.engine.result == 'success' || inputs.skip_engine) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -124,6 +211,14 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: engine-arm64
+          path: app/src/main/assets/engine
+
+      - name: 下载 ESP32 引擎产物（失败不阻塞 APK）
+        if: ${{ !inputs.skip_engine }}
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: engine-esp-arm64
           path: app/src/main/assets/engine
 
       - name: 缓存 Gradle
@@ -178,7 +273,7 @@ jobs:
   # ---------------------------------------------------------------- 发布
   release:
     name: 发布 Release
-    needs: [engine, apk]
+    needs: [engine, engine-esp, apk]
     if: ${{ startsWith(github.ref, 'refs/tags/v') && needs.apk.result == 'success' }}
     runs-on: ubuntu-24.04
     permissions:
@@ -196,6 +291,7 @@ jobs:
         with:
           files: |
             dist/engine-arm64/*.zip
+            dist/engine-esp-arm64/*.zip
             dist/riscvforge-apk/*.apk
           generate_release_notes: true
           body: |
@@ -208,4 +304,5 @@ jobs:
 
             ### 引擎
             - QEMU ${{ env.QEMU_VERSION }}（riscv32 + riscv64 softmmu）
+            - QEMU ESP32（Espressif 9.2.2，riscv32 + xtensa softmmu）
             - 已启用：VNC、virtio、wav 音频

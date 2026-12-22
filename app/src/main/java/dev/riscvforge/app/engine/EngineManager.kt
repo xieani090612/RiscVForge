@@ -10,49 +10,47 @@ import java.net.URL
 import java.util.zip.ZipInputStream
 
 /**
- * 引擎 = 一套可执行的模拟器二进制（QEMU / Renode / Spike 等）。
+ * 引擎 = 一套可执行的模拟器二进制（QEMU RISC-V / ESP32 等）。
  *
  * 目录约定（全部在 App 私有目录，不需要存储权限）：
  *   files/engines/<id>/bin/qemu-system-riscv64
+ *   files/engines/<id>/bin/qemu-system-riscv32
+ *   files/engines/<id>/bin/qemu-system-xtensa
  *   files/engines/<id>/share/qemu/opensbi-*.bin
  *   files/engines/<id>/.installed      安装完成的标记
  */
-data class EngineInfo(
-    val id: String,
-    val displayName: String,
-    val version: String,
-    val description: String,
-    val downloadUrl: String?,
-    val binaryName: String,
-    val isBuiltIn: Boolean = false,
-)
-
 class EngineManager(private val context: Context) {
 
     private val root: File get() = File(context.filesDir, "engines").apply { mkdirs() }
 
     fun engineDir(id: String): File = File(root, id)
 
-    fun binaryFor(id: String): File? {
-        val dir = engineDir(id)
-        val marker = File(dir, ".installed")
-        if (!marker.exists()) return null
-        return File(dir, "bin/qemu-system-riscv64").takeIf { it.exists() && it.canExecute() }
+    /**
+     * 按引擎 + 机型 + 架构挑二进制。
+     * 找不到指定机型时退到同架构机型，再退到引擎默认机型。
+     */
+    fun binaryFor(id: String, machine: String = "", arch: String = ""): File? {
+        val engine = EngineCatalog.byId(id)
+        val mi = engine.machines.firstOrNull { it.id == machine && (arch.isBlank() || it.arch == arch) }
+            ?: engine.machines.firstOrNull { it.arch == arch }
+            ?: engine.defaultMachine
+        val bin = File(engineDir(id), "bin/${mi.binary}")
+        return bin.takeIf { it.exists() && it.canExecute() }
     }
 
     fun isInstalled(id: String): Boolean = File(engineDir(id), ".installed").exists()
 
-    fun installedEngines(): List<String> =
-        root.listFiles()?.filter { File(it, ".installed").exists() }?.map { it.name } ?: emptyList()
+    fun installedBinaries(id: String): List<String> =
+        File(engineDir(id), "bin").listFiles()
+            ?.filter { it.isFile && it.name.startsWith("qemu-system-") && it.canExecute() }
+            ?.map { it.name } ?: emptyList()
 
     /** 从 assets 里的 zip 安装（APK 内置引擎时用）。 */
     suspend fun installFromAssets(assetName: String, id: String): Result<File> =
         withContext(Dispatchers.IO) {
             runCatching {
                 val dir = prepareDir(id)
-                context.assets.open(assetName).use { input ->
-                    unzip(input, dir)
-                }
+                context.assets.open(assetName).use { input -> unzip(input, dir) }
                 finalize(dir)
             }
         }
@@ -65,6 +63,7 @@ class EngineManager(private val context: Context) {
     ): Result<File> = withContext(Dispatchers.IO) {
         runCatching {
             val tmpZip = File(context.cacheDir, "engine-$id.zip")
+            if (tmpZip.exists()) tmpZip.delete()
             download(url, tmpZip, onProgress)
 
             val dir = prepareDir(id)
@@ -84,6 +83,12 @@ class EngineManager(private val context: Context) {
             }
         }
 
+    /** 卸载引擎（删除整个引擎目录）。 */
+    suspend fun delete(id: String): Boolean = withContext(Dispatchers.IO) {
+        val dir = engineDir(id)
+        dir.exists() && dir.deleteRecursively()
+    }
+
     private fun prepareDir(id: String): File {
         val dir = engineDir(id)
         if (dir.exists()) dir.deleteRecursively()
@@ -92,13 +97,14 @@ class EngineManager(private val context: Context) {
     }
 
     private fun finalize(dir: File): File {
-        val bin = File(dir, "bin/qemu-system-riscv64")
-        require(bin.exists()) { "引擎包里没有 bin/qemu-system-riscv64" }
-        bin.setExecutable(true, false)
-        // 顺便给所有 bin 下的可执行文件加权限
-        File(dir, "bin").listFiles()?.forEach { it.setExecutable(true, false) }
+        val binDir = File(dir, "bin")
+        val bins = binDir.listFiles { f -> f.isFile && f.name.startsWith("qemu-system-") }
+            ?: emptyArray()
+        require(bins.isNotEmpty()) { "引擎包里没有 qemu-system-* 二进制" }
+        bins.forEach { it.setExecutable(true, false) }
+        binDir.listFiles()?.forEach { it.setExecutable(true, false) }
         File(dir, ".installed").writeText(System.currentTimeMillis().toString())
-        return bin
+        return bins.first()
     }
 
     private fun unzip(input: java.io.InputStream, dest: File) {
@@ -130,14 +136,18 @@ class EngineManager(private val context: Context) {
     private fun download(url: String, dest: File, onProgress: (Int) -> Unit) {
         val conn = (URL(url).openConnection() as HttpURLConnection).apply {
             connectTimeout = 20_000
-            readTimeout = 30_000
+            readTimeout = 60_000
             instanceFollowRedirects = true
             setRequestProperty("User-Agent", "RiscVForge")
         }
         try {
             val code = conn.responseCode
-            if (code !in 200..299) error("下载失败 HTTP $code")
+            if (code !in 200..299) {
+                val host = runCatching { URL(url).host }.getOrDefault(url)
+                error("下载失败 HTTP $code（来源 $host）")
+            }
             val total = conn.contentLengthLong
+            if (total in 1..1024) error("服务器返回的不是引擎包（仅 $total 字节）")
             var read = 0L
             conn.inputStream.use { ins ->
                 FileOutputStream(dest).use { fos ->
@@ -147,45 +157,13 @@ class EngineManager(private val context: Context) {
                         if (n <= 0) break
                         fos.write(buf, 0, n)
                         read += n
-                        if (total > 0) onProgress(((read * 100) / total).toInt())
+                        if (total > 0) onProgress(((read * 100) / total).toInt().coerceIn(0, 100))
                     }
                 }
             }
+            if (read < 1024) error("下载的文件过小（$read 字节），请检查下载源")
         } finally {
             conn.disconnect()
         }
     }
-}
-
-/** 内置的可用引擎清单。默认选中第一个。 */
-object EngineCatalog {
-    val ALL = listOf(
-        EngineInfo(
-            id = "qemu-riscv",
-            displayName = "QEMU (RISC-V)",
-            version = "11.1.4",
-            description = "官方 QEMU，支持 rv32/rv64 系统模拟，VNC 画面 + wav 音频",
-            downloadUrl = "https://github.com/xieani090612/RiscVForge/releases/latest/download/riscvforge-engine-arm64-v8a.zip",
-            binaryName = "qemu-system-riscv64",
-            isBuiltIn = true,
-        ),
-        EngineInfo(
-            id = "renode",
-            displayName = "Renode",
-            version = "1.17.1",
-            description = "板级仿真，外设最全（K210 / FU540 / PolarFire 等 11 个 RISC-V 平台）",
-            downloadUrl = null, // 需手动导入
-            binaryName = "renode",
-        ),
-        EngineInfo(
-            id = "spike",
-            displayName = "Spike",
-            version = "1.1.0",
-            description = "RISC-V 官方 ISA 参考模拟器，指令语义最准确",
-            downloadUrl = null,
-            binaryName = "spike",
-        ),
-    )
-
-    val DEFAULT_ID = "qemu-riscv"
 }
