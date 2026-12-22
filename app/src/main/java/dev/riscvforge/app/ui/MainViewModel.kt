@@ -94,19 +94,24 @@ class MainViewModel(private val ctx: Context) : ViewModel() {
     // ---------------------------------------------------------------- 引擎
     fun bootstrap() {
         syncSettings()
-        if (_engineReady.value) return
         viewModelScope.launch {
-            val engine = EngineCatalog.byId(_selectedEngineId.value)
-            val asset = bundledAssetName(engine)
-            if (asset != null) {
+            var any = false
+            // APK 里可能内置了多个引擎包；把还没装的都装上，ESP32 / RISC-V 都可离线使用
+            EngineCatalog.ALL.forEach { engine ->
+                if (engines.isInstalled(engine.id)) return@forEach
+                val asset = bundledAssetName(engine) ?: return@forEach
+                any = true
                 _installing.value = true
-                _message.tryEmit("检测到内置引擎包，正在安装…")
+                _message.tryEmit("正在安装内置引擎：${engine.displayName}…")
                 val r = engines.installFromAssets(asset, engine.id)
+                if (r.isFailure) {
+                    _message.tryEmit("${engine.displayName} 内置安装失败：${r.exceptionOrNull()?.message ?: "未知错误"}")
+                }
                 _installing.value = false
-                _message.tryEmit(
-                    if (r.isSuccess) "内置引擎安装完成"
-                    else "内置引擎安装失败：${r.exceptionOrNull()?.message ?: "未知错误"}"
-                )
+                refreshEngineState()
+            }
+            if (any) {
+                _message.tryEmit("内置引擎安装完成")
                 refreshEngineState()
             }
         }
