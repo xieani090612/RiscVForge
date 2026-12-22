@@ -46,6 +46,13 @@ data class RunConfig(
     // 自定义外设 / 硬件：每条对应一组 "-flag value"
     val customArgs: List<CustomArg> = emptyList(),
 
+    // ESP-EMU 专用（运行时生成，不持久化）
+    val emuBoardPath: String = "",
+    val emuEfusePath: String = "",
+    // 虚拟屏幕 I2C 引脚（0 = 按芯片默认）
+    val emuSdaPin: Int = 0,
+    val emuSclPin: Int = 0,
+
     // 驱动器
     val drives: List<DriveConfig> = emptyList(),
 )
@@ -115,6 +122,20 @@ class QemuProcess(private val context: Context) {
             // ESP-EMU：使用真实芯片 ROM；--firmware 是合并后的 flash 镜像（raw .bin / Intel HEX）
             cmd += listOf("--chip", cfg.machine.ifBlank { engine.defaultMachine.id })
             if (cfg.firmwarePath.isNotBlank()) cmd += listOf("--firmware", cfg.firmwarePath)
+
+            // 音频：--i2s-wav 把固件从 I2S 发出的数据录成 wav，AudioPlayer 跟随播放
+            if (cfg.audioEnabled) {
+                val path = cfg.audioPath.ifBlank { "/dev/null" }
+                cmd += listOf("--i2s-wav", path)
+            }
+
+            // 画面：--control-tcp 控制通道 + --cosim-board 虚拟屏幕（不重新编译 esp-emu）
+            if (cfg.vncEnabled) {
+                cmd += listOf("--control-tcp", "127.0.0.1:${cfg.vncPort}")
+                if (cfg.emuBoardPath.isNotBlank()) cmd += listOf("--cosim-board", cfg.emuBoardPath)
+                if (cfg.emuEfusePath.isNotBlank()) cmd += listOf("--efuse", cfg.emuEfusePath)
+            }
+
             cfg.customArgs.forEach { arg ->
                 val flag = arg.flag.trim()
                 if (flag.startsWith("-")) {
@@ -242,10 +263,23 @@ class QemuProcess(private val context: Context) {
             _logLines.value = emptyList()
 
             // 若开了音频但没给路径，放到会话目录里
-            val effectiveCfg = if (cfg.audioEnabled && cfg.audioPath.isBlank())
+            var effectiveCfg = if (cfg.audioEnabled && cfg.audioPath.isBlank())
                 cfg.copy(audioPath = File(dir, "audio.wav").absolutePath)
             else cfg
             audioFile = if (effectiveCfg.audioEnabled) File(effectiveCfg.audioPath) else null
+
+            // ESP-EMU：按需生成虚拟屏幕 board 文件（用户自带 --cosim-board 时跳过）
+            if (engine.isEspEmu && effectiveCfg.vncEnabled && effectiveCfg.emuBoardPath.isBlank()) {
+                val userBoard = effectiveCfg.customArgs.any { it.flag == "--cosim-board" } ||
+                    effectiveCfg.extraArgs.contains("--cosim-board")
+                if (!userBoard) {
+                    val board = generateEmuBoard(dir, effectiveCfg)
+                    effectiveCfg = effectiveCfg.copy(
+                        emuBoardPath = board.first,
+                        emuEfusePath = board.second,
+                    )
+                }
+            }
 
             val cmd = buildCommand(binary, effectiveCfg, engine)
             val cmdLine = cmd.joinToString(" ") { if (it.contains(' ')) "\"$it\"" else it }
@@ -277,6 +311,56 @@ class QemuProcess(private val context: Context) {
                     // 进程结束时的正常异常
                 }
             }.apply { isDaemon = true; start() }
+        }
+    }
+
+    /**
+     * 生成 ESP-EMU 虚拟屏幕 board 文件。
+     * esp32s31 → 官方 ESP-Mosaico 板（480x480 AMOLED + 触摸 + 音频编解码器等）；
+     * 其它芯片 → SSD1306 OLED（I2C，引脚留 0 用芯片默认）。
+     * 第二个返回值是 Mosaico 固件需要的 eFuse 文件（板版本 V1.2）。
+     */
+    private fun generateEmuBoard(sessionDir: File, cfg: RunConfig): Pair<String, String> {
+        val share = File(context.filesDir, "engines/esp-emu/share/esp-emu/parts")
+        fun wasm(name: String): String {
+            val f = File(share, "$name.wasm")
+            if (!f.exists()) throw IOException("缺少虚拟外设模块 $name.wasm，请重新下载 ESP-EMU 引擎")
+            return f.absolutePath
+        }
+        return if (cfg.machine == "esp32s31") {
+            // 官方 ESP-Mosaico V1.2 布线
+            val board = "{ \"parts\": { " +
+                "\"display\": { \"module\": \"${wasm("co5300")}\", " +
+                "\"pins\": { \"CS\": 50, \"SCK\": 42, \"D0\": 36, \"D1\": 51, \"D2\": 35, \"D3\": 9, \"TE\": 43 } }, " +
+                "\"touch\": { \"module\": \"${wasm("cst9220")}\", \"pins\": { \"SCL\": 3, \"SDA\": 56, \"INT\": 6 } }, " +
+                "\"gauge\": { \"module\": \"${wasm("bq27220")}\", \"pins\": { \"SCL\": 3, \"SDA\": 56 } }, " +
+                "\"codec\": { \"module\": \"${wasm("es8311")}\", \"addr\": 25, " +
+                "\"pins\": { \"SCL\": 3, \"SDA\": 56, \"DSDIN\": 52, \"ASDOUT\": 40, \"PA\": 45 } }, " +
+                "\"imu\": { \"module\": \"${wasm("bmi270")}\", \"addr\": 105, \"pins\": { \"SCL\": 3, \"SDA\": 56 } } " +
+            "} }"
+            val bf = File(sessionDir, "mosaico-board.json").apply { writeText(board) }
+            val ef = File(sessionDir, "efuse.bin").apply {
+                val b = ByteArray(348)
+                b[0x50] = 0x02; b[0x51] = 0x01 // V1.2 板版本
+                writeBytes(b)
+            }
+            bf.absolutePath to ef.absolutePath
+        } else {
+            val (sda, scl) = defaultI2cPins(cfg.machine, cfg.emuSdaPin, cfg.emuSclPin)
+            val board = "{ \"parts\": { " +
+                "\"oled\": { \"module\": \"${wasm("ssd1306")}\", \"pins\": { \"SCL\": $scl, \"SDA\": $sda } } " +
+            "} }"
+            val bf = File(sessionDir, "oled-board.json").apply { writeText(board) }
+            bf.absolutePath to ""
+        }
+    }
+
+    private fun defaultI2cPins(machine: String, sda: Int, scl: Int): Pair<Int, Int> {
+        if (sda > 0 && scl > 0) return sda to scl
+        return when (machine) {
+            "esp32" -> 21 to 22
+            "esp32s3", "esp32p4" -> 8 to 9
+            else -> 5 to 6 // c3 / c5 / c6 / h2
         }
     }
 

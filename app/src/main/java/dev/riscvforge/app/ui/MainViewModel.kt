@@ -18,6 +18,7 @@ import dev.riscvforge.app.engine.RunConfig
 import dev.riscvforge.app.engine.RunState
 import dev.riscvforge.app.log.LogPacker
 import dev.riscvforge.app.settings.SettingsStore
+import dev.riscvforge.app.vnc.EmuDisplayClient
 import dev.riscvforge.app.vnc.VncClient
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -63,8 +64,9 @@ class MainViewModel(private val ctx: Context) : ViewModel() {
     private val _lastError = MutableStateFlow<String?>(null)
     val lastError: StateFlow<String?> = _lastError.asStateFlow()
 
-    // ---- VNC ----
+    // ---- VNC / ESP-EMU 虚拟屏幕 ----
     private var vnc: VncClient? = null
+    private var emuDisplay: EmuDisplayClient? = null
     private val _vncConnected = MutableStateFlow(false)
     val vncConnected: StateFlow<Boolean> = _vncConnected.asStateFlow()
     private val _vncFrame = MutableStateFlow<FrameData?>(null)
@@ -88,7 +90,7 @@ class MainViewModel(private val ctx: Context) : ViewModel() {
             machine = m.id,
             arch = m.arch,
             cpu = defaultCpu(m.arch),
-            vncEnabled = !engine.isEsp && !engine.isEspEmu,
+            vncEnabled = if (engine.isEsp) false else engine.isEspEmu && engine.defaultMachine.id == "esp32s31",
             audioEnabled = false,
             serialToStdout = true,
         )
@@ -138,7 +140,8 @@ class MainViewModel(private val ctx: Context) : ViewModel() {
                 machine = m.id,
                 arch = m.arch,
                 cpu = defaultCpu(m.arch),
-                vncEnabled = if (engine.isEsp || engine.isEspEmu) false else cur.vncEnabled,
+                vncEnabled = if (engine.isEsp || engine.isEspEmu)
+                    (engine.isEspEmu && m.id == "esp32s31") else cur.vncEnabled,
                 audioEnabled = if (engine.isEsp || engine.isEspEmu) false else cur.audioEnabled,
             )
         }
@@ -161,7 +164,8 @@ class MainViewModel(private val ctx: Context) : ViewModel() {
             machine = m.id,
             arch = m.arch,
             cpu = defaultCpu(m.arch),
-            vncEnabled = if (engine.isEsp || engine.isEspEmu) false else _config.value.vncEnabled,
+            vncEnabled = if (engine.isEsp) false
+                else if (engine.isEspEmu) m.id == "esp32s31" else _config.value.vncEnabled,
             audioEnabled = if (engine.isEsp || engine.isEspEmu) false else _config.value.audioEnabled,
         )
         refreshEngineState()
@@ -334,7 +338,7 @@ class MainViewModel(private val ctx: Context) : ViewModel() {
                 return@launch
             }
             _message.tryEmit("已启动 ${cfg.machine}（${engine.displayName}）")
-            startVncIfNeeded(cfg)
+            startVncIfNeeded(cfg, engine)
             startAudioIfNeeded()
             qemu.awaitExit()
             stopVnc()
@@ -343,8 +347,12 @@ class MainViewModel(private val ctx: Context) : ViewModel() {
         }
     }
 
-    private fun startVncIfNeeded(cfg: RunConfig) {
+    private fun startVncIfNeeded(cfg: RunConfig, engine: EngineInfo) {
         if (!cfg.vncEnabled) return
+        if (engine.isEspEmu) {
+            startEmuDisplay(cfg)
+            return
+        }
         val client = VncClient(port = cfg.vncPort, password = cfg.vncPassword)
         vnc = client
         client.connect(object : VncClient.Listener {
@@ -367,8 +375,28 @@ class MainViewModel(private val ctx: Context) : ViewModel() {
         audio = AudioPlayer(f.absolutePath).also { it.start() }
     }
 
+    /** ESP-EMU 虚拟屏幕：控制通道轮询 part render，帧走 _vncFrame（复用 VncView）。 */
+    private fun startEmuDisplay(cfg: RunConfig) {
+        val client = EmuDisplayClient(port = cfg.vncPort, listener = object : EmuDisplayClient.Listener {
+            override fun onFrame(pixels: IntArray, width: Int, height: Int) {
+                _vncFrame.value = FrameData(pixels, width, height)
+            }
+
+            override fun onConnected(width: Int, height: Int) {
+                _vncConnected.value = true
+            }
+
+            override fun onError(message: String) {
+                _vncConnected.value = false
+            }
+        })
+        emuDisplay = client
+        client.connect()
+    }
+
     private fun stopVnc() {
         vnc?.disconnect(); vnc = null
+        emuDisplay?.stop(); emuDisplay = null
         _vncConnected.value = false
         _vncFrame.value = null
     }

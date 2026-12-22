@@ -222,6 +222,17 @@ jobs:
           chmod +x engine/out/espemu-stage/bin/esp-emu
           wget -q --tries=3 -O engine/out/espemu-stage/share/esp-emu/LICENSE \
             "https://raw.githubusercontent.com/espressif/esp-emulator/main/LICENSE"
+          # 虚拟屏幕外设模块（官方示例自带编译好的 wasm，无需重新编译 esp-emu）
+          wget -q --tries=3 --timeout=90 -O /tmp/esp-emu-examples.tar.gz \
+            "https://github.com/espressif/esp-emulator/releases/download/v${{ env.ESP_EMU_VERSION }}/esp-emu-${{ env.ESP_EMU_VERSION }}-examples.tar.gz"
+          mkdir -p /tmp/espemu-ex engine/out/espemu-stage/share/esp-emu/parts
+          tar xzf /tmp/esp-emu-examples.tar.gz -C /tmp/espemu-ex
+          for part in co5300 cst9220 bq27220 es8311 bmi270 ssd1306; do
+            SRC=$(find /tmp/espemu-ex -name "$part.wasm" | head -1)
+            [ -n "$SRC" ] && cp "$SRC" engine/out/espemu-stage/share/esp-emu/parts/ \
+              || echo "警告: 找不到 $part.wasm"
+          done
+          ls -la engine/out/espemu-stage/share/esp-emu/parts/
           file engine/out/espemu-stage/bin/esp-emu
           python3 - <<'PYZ'
           import os, zipfile

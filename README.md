@@ -12,7 +12,9 @@
   - QEMU (ESP32 系列) 9.2.2：`esp32`、`esp32s3`（Xtensa）；
     `esp32c3`、`esp32c5`、`esp32c6`、`esp32c61`、`esp32h2`、`esp32h4`、`esp32p4`（RISC-V）
   - ESP-EMU 1.6.0（含 **ESP32-S31**）：Espressif 官方模拟器，真实 ROM 启动，
-    支持 `esp32s31`、`esp32s3`、`esp32`、C3/C5/C6、H2、P4；仅串口日志
+    支持 `esp32s31`、`esp32s3`、`esp32`、C3/C5/C6、H2、P4；
+    S31 自动挂载 Mosaico 虚拟屏幕（480x480 + 触摸），其它芯片挂 SSD1306 OLED；
+    音频录 I2S 输出实时播放
 - **选择引擎**：主界面可切换引擎，设置页可下载 / 删除 / 设为默认
 - **下载源可选**：GitHub 官方、gh-proxy.com、gh-proxy.org、ghfast.top、
   ghproxy.net、自定义代理前缀

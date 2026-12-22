@@ -118,14 +118,27 @@ SharedPreferences `riscvforge.settings`。
 
 ```
 <bin/esp-emu> --chip <chip> --firmware <firmwarePath>
+              [--i2s-wav <audioPath>]
+              [--control-tcp 127.0.0.1:<vncPort>]
+              [--cosim-board <boardPath>] [--efuse <efusePath>]
               [<customArgs 展开>...] [<extraArgs 展开>...]
 ```
+
+- `--i2s-wav`：audioEnabled 时输出会话目录 audio.wav，AudioPlayer 跟随播放
+- `--control-tcp` + `--cosim-board`：vncEnabled 时启用虚拟屏幕；board 文件由 App 生成：
+  - `esp32s31` → 官方 Mosaico 板（co5300/cst9220/bq27220/es8311/bmi270，官方引脚）+
+    V1.2 eFuse 文件；wasm 模块来自引擎 `share/esp-emu/parts/`
+  - 其它 → SSD1306 OLED 板，引脚取 `emuSdaPin`/`emuSclPin`（0 = 芯片默认：
+    ESP32 21/22、S3/P4 8/9、C3/C5/C6/H2 5/6）
+  - 用户自定义参数里已有 `--cosim-board` 时不再自动生成
+- 画面解码：控制通道 `part <名> render`，按 part state 里的 format 解码
+  （`rgba-rows`：8 字节头 + RGBA 行；`mono`：位图），转 ARGB 交给 VncView
 
 - `chip` = `cfg.machine`（`esp32s31` / `esp32s3` / `esp32` / `esp32c3` /
   `esp32c5` / `esp32c6` / `esp32h2` / `esp32p4`）
 - 固件必须是合并后的 flash 镜像（`.bin` 或 `.hex`）；App 在启动前校验扩展名
-- 不生成 QEMU 参数：无 `-machine`、`-serial`、VNC、音频、磁盘、BIOS、initrd
-- 不支持 VNC / 音频；App 自动关闭这两个开关
+- 不生成 QEMU 参数：无 `-machine`、`-serial`、`-drive`、`-initrd`、`-append`
+- 画面不是 VNC 协议，是 esp-emu 控制通道轮询；App 复用同一开关（「启用 VNC 画面」）
 - 需要真实 ROM（esp-emu 内置，无需额外文件）
 
 ### 3.3 QEMU (ESP32)

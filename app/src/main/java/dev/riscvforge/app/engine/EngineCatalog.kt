@@ -89,12 +89,12 @@ object EngineCatalog {
         id = "esp-emu",
         displayName = "ESP-EMU",
         version = "1.6.0",
-        description = "Espressif 官方 ESP-EMU：使用真实芯片 ROM 启动，支持 ESP32-S31 以及 ESP32-S3、C3/C5/C6、H2、P4。仅串口日志，无 VNC / 音频。",
+        description = "Espressif 官方 ESP-EMU：真实芯片 ROM 启动，支持 ESP32-S31（含 Mosaico 屏幕触摸）与 S3、C3/C5/C6、H2、P4。画面走虚拟屏幕（需固件驱动），音频录 I2S 输出。",
         assetName = "riscvforge-espemu-engine-arm64-v8a.zip",
         repoUrl = "https://github.com/espressif/esp-emulator",
         license = "Apache-2.0",
         isEspEmu = true,
-        supportsAudio = false,
+        supportsAudio = true,
         supportsBios = false,
         supportsInitrd = false,
         machines = listOf(
@@ -107,7 +107,7 @@ object EngineCatalog {
             MachineInfo("esp32h2", "ESP32-H2 · RISC-V", "riscv32", "esp-emu", listOf("bin", "hex")),
             MachineInfo("esp32p4", "ESP32-P4 · RISC-V", "riscv32", "esp-emu", listOf("bin", "hex")),
         ),
-        sizeMb = 8,
+        sizeMb = 9,
     )
 
     val ALL = listOf(QEMU_RISCV, QEMU_ESP, ESP_EMU)

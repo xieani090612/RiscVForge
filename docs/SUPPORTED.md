@@ -9,7 +9,7 @@
 |---|---|---|---|---|
 | `qemu-riscv` | QEMU (RISC-V) | 11.1.4 | `.elf`、`.bin`、`.img` | `-kernel`（推荐 ELF）；BIOS/OpenSBI 用 `-bios`；initrd 用 `-initrd` |
 | `qemu-esp` | QEMU (ESP32 系列) | 9.2.2-20261109 | `.bin`（整片 flash 镜像）、`.elf` | `.bin` → `-drive file=…,if=mtd,format=raw`；`.elf` → `-kernel` |
-| `esp-emu` | ESP-EMU | 1.6.0 | `.bin`、`.hex`（合并后的 flash 镜像） | `esp-emu --chip <chip> --firmware <file>`（真实芯片 ROM 启动） |
+| `esp-emu` | ESP-EMU | 1.6.0 | `.bin`、`.hex`（合并后的 flash 镜像） | `esp-emu --chip <chip> --firmware <file>`（真实芯片 ROM 启动）；音频 `--i2s-wav`；画面 `--cosim-board` + `--control-tcp` |
 
 补充说明：
 
@@ -114,8 +114,18 @@ ESP-EMU 是 Espressif 官方模拟器，使用真实芯片 ROM 启动固件，
 
 ESP-EMU 引擎：
 
-- 只输出串口日志（`--chip <chip> --firmware <file>`），**没有 VNC 画面和音频**
-- 支持真实 ROM、Wi-Fi/蓝牙等模拟（具体取决于 esp-emu 自身能力）
+- **音频**：`--i2s-wav` 把固件从 I2S 发出的数据录成 WAV，App 实时播放（跟随读取）。
+  固件没有驱动 I2S 时没有声音；需要 microphone 回放可用自定义参数加 `--i2s-wav-in <file>`
+- **画面（虚拟屏幕，无需重新编译 esp-emu）**：App 自动生成 board 文件并挂载官方虚拟外设，
+  通过 `--control-tcp` 轮询 `part render` 解码显示
+  - `esp32s31`：自动挂载官方 ESP-Mosaico 板（CO5300 480x480 AMOLED + CST9220 触摸 +
+    ES8311 音频编解码器 + 电量计 + IMU），并生成 V1.2 板版本 eFuse 文件；
+    需要 Mosaico BSP / Vibe Mode 固件才能点亮
+  - 其它芯片：自动挂载 SSD1306 128x64 OLED（I2C 0x3C；引脚可在「高级参数」里改，
+    留空按芯片默认：ESP32 21/22，S3/P4 8/9，C3/C5/C6/H2 5/6）；需要固件驱动 SSD1306
+  - 固件没驱动对应屏幕外设时画面一直「等待画面」，关闭「启用 VNC 画面」可去掉虚拟外设
+  - 高级用户可自带 board 文件：自定义参数加 `--cosim-board /path/board.json`，
+    App 检测到后不再自动生成；part 名称自动发现（优先 display/oled/screen/lcd）
 - 不是 QEMU，命令行选项也不同；App 会把「高级参数 / 自定义参数」原样追加给 esp-emu，
   例如 `--net user`、`--timeout 5s`、`--uart-tcp 127.0.0.1:5555`
 - 运行 S31 固件：在 ESP-IDF 里 `idf.py set-target esp32s31 && idf.py build && idf.py merge-bin`，

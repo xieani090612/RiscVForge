@@ -275,6 +275,8 @@ class MainActivity : AppCompatActivity() {
                 audioEnabled = b.switchAudio.isChecked,
                 serialToStdout = b.switchSerial.isChecked,
                 extraArgs = b.extraArgsInput.text?.toString() ?: c.extraArgs,
+                emuSdaPin = b.emuSdaInput.text?.toString()?.toIntOrNull() ?: c.emuSdaPin,
+                emuSclPin = b.emuSclInput.text?.toString()?.toIntOrNull() ?: c.emuSclPin,
             )
         }
         if (machineName.isNotBlank()) vm.applyMachineName(machineName)
@@ -290,6 +292,8 @@ class MainActivity : AppCompatActivity() {
         b.vncPortInput.setText(cfg.vncPort.toString())
         b.cmdlineInput.setText(cfg.kernelCmdline)
         b.extraArgsInput.setText(cfg.extraArgs)
+        if (cfg.emuSdaPin > 0) b.emuSdaInput.setText(cfg.emuSdaPin.toString())
+        if (cfg.emuSclPin > 0) b.emuSclInput.setText(cfg.emuSclPin.toString())
         b.switchVnc.isChecked = cfg.vncEnabled
         b.switchAudio.isChecked = cfg.audioEnabled
         b.switchSerial.isChecked = cfg.serialToStdout
