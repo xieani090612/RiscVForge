@@ -110,6 +110,22 @@ class QemuProcess(private val context: Context) {
         engine: EngineInfo = EngineCatalog.QEMU_RISCV,
     ): List<String> {
         val cmd = mutableListOf(binary.absolutePath)
+
+        if (engine.isEspEmu) {
+            // ESP-EMU：使用真实芯片 ROM；--firmware 是合并后的 flash 镜像（raw .bin / Intel HEX）
+            cmd += listOf("--chip", cfg.machine.ifBlank { engine.defaultMachine.id })
+            if (cfg.firmwarePath.isNotBlank()) cmd += listOf("--firmware", cfg.firmwarePath)
+            cfg.customArgs.forEach { arg ->
+                val flag = arg.flag.trim()
+                if (flag.startsWith("-")) {
+                    cmd += flag
+                    if (arg.value.isNotBlank()) cmd += splitArgs(arg.value)
+                }
+            }
+            if (cfg.extraArgs.isNotBlank()) cmd += splitArgs(cfg.extraArgs)
+            return cmd
+        }
+
         cmd += listOf("-machine", cfg.machine.ifBlank { engine.defaultMachine.id })
 
         if (engine.isEsp) {

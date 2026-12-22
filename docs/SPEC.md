@@ -1,4 +1,4 @@
-# RiscVForge 规范（v0.2.0）
+# RiscVForge 规范（v0.3.0）
 
 本规范描述引擎包、下载源、命令行生成、配置、界面与发布约定。
 新增引擎或扩展功能时应遵守。
@@ -11,6 +11,7 @@
 |---|---|---|---|---|
 | `qemu-riscv` | 官方 QEMU | 11.1.4 | `riscvforge-engine-arm64-v8a.zip` | `qemu-system-riscv64`、`qemu-system-riscv32` |
 | `qemu-esp` | Espressif QEMU | 9.2.2-20261109 | `riscvforge-esp-engine-arm64-v8a.zip` | `qemu-system-riscv32`、`qemu-system-xtensa` |
+| `esp-emu` | Espressif ESP-EMU | 1.6.0 | `riscvforge-espemu-engine-arm64-v8a.zip` | `esp-emu`（静态 aarch64 Linux 可执行文件，官方发布二进制原样打包） |
 
 发布地址固定为：
 
@@ -28,14 +29,17 @@ zip 根目录直接是 `bin/` 和 `share/`，**不能**再套一层目录：
 │   ├── qemu-system-riscv64      # qemu-riscv
 │   ├── qemu-system-riscv32
 │   ├── qemu-system-xtensa       # qemu-esp
+│   ├── esp-emu                  # esp-emu（单文件静态二进制）
 │   └── ...
+├── share/esp-emu/LICENSE        # esp-emu 的 Apache-2.0 许可
 └── share/qemu/
     ├── opensbi-riscv64-generic-fw_dynamic.bin
     ├── opensbi-riscv32-generic-fw_dynamic.bin
     └── keymaps/
 ```
 
-- 文件名必须是 `qemu-system-<arch>`；解压后 App 会补上可执行位
+- QEMU 引擎文件名必须是 `qemu-system-<arch>`；esp-emu 引擎为 `bin/esp-emu`；
+  解压后 App 会补上可执行位（`bin/` 下任意常规文件都会被设为可执行，且至少要有 1 个）
 - 解压后至少存在一个 `qemu-system-*`，否则安装失败（`引擎包里没有 qemu-system-* 二进制`）
 - 解压使用 `ZipInputStream`，禁止 `..` 路径穿越
 - 安装目录：`files/engines/<engineId>/`；成功后写入 `.installed` 标记
@@ -110,7 +114,21 @@ SharedPreferences `riscvforge.settings`。
          -monitor none
 ```
 
-### 3.2 QEMU (ESP32)
+### 3.2 ESP-EMU
+
+```
+<bin/esp-emu> --chip <chip> --firmware <firmwarePath>
+              [<customArgs 展开>...] [<extraArgs 展开>...]
+```
+
+- `chip` = `cfg.machine`（`esp32s31` / `esp32s3` / `esp32` / `esp32c3` /
+  `esp32c5` / `esp32c6` / `esp32h2` / `esp32p4`）
+- 固件必须是合并后的 flash 镜像（`.bin` 或 `.hex`）；App 在启动前校验扩展名
+- 不生成 QEMU 参数：无 `-machine`、`-serial`、VNC、音频、磁盘、BIOS、initrd
+- 不支持 VNC / 音频；App 自动关闭这两个开关
+- 需要真实 ROM（esp-emu 内置，无需额外文件）
+
+### 3.3 QEMU (ESP32)
 
 ```
 <binary> -machine <machine>
@@ -133,13 +151,13 @@ ESP32 注意：
 - 运行架构由机型决定：`esp32`/`esp32s3` → `qemu-system-xtensa`，
   其余 `esp32*` → `qemu-system-riscv32`
 
-### 3.3 参数拆分
+### 3.4 参数拆分
 
 - `extraArgs` 和 `customArgs.value` 按空白拆分，支持 `'...'` 与 `"..."` 引号
 - `customArgs.flag` 必须以 `-` 开头，否则 UI 拒绝添加
 - 参数直接传给 `ProcessBuilder`，不经过 shell
 
-### 3.4 进程环境
+### 3.5 进程环境
 
 ```
 QEMU_DATADIR = <engineDir>/share/qemu
@@ -173,7 +191,7 @@ cwd          = <engineDir>
 | `drives` | `[]` | 结构化磁盘配置（当前 UI 未暴露，可用自定义参数） |
 
 切换引擎时重置机型为该引擎默认机型，并按架构重置 `arch`/`cpu`；
-ESP 引擎自动关闭 VNC/音频开关。
+ESP QEMU 与 ESP-EMU 引擎自动关闭 VNC/音频开关。
 
 ## 5. 机型与二进制选择规范
 
@@ -239,4 +257,6 @@ binaryFor(engineId, machine, arch):
 - [ ] 下载有进度和成功/失败提示
 - [ ] QEMU RISC-V 引擎在 Android 上可执行（`qemu-system-riscv64 --version`）
 - [ ] ESP32 引擎包含 `qemu-system-xtensa` 与 `qemu-system-riscv32`
+- [ ] ESP-EMU 引擎包含可执行的 `esp-emu`，支持 `esp32s31` 芯片
+- [ ] 暗色模式下菜单 / 返回 / 折叠 / 删除图标可见；启动图标居中
 - [ ] BOTH 引擎 zip 上传到 Release

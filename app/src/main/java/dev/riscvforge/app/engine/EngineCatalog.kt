@@ -20,6 +20,7 @@ data class EngineInfo(
     val license: String,
     val machines: List<MachineInfo>,
     val isEsp: Boolean = false,
+    val isEspEmu: Boolean = false,
     val supportsAudio: Boolean = true,
     val supportsBios: Boolean = true,
     val supportsInitrd: Boolean = true,
@@ -84,7 +85,32 @@ object EngineCatalog {
         sizeMb = 15,
     )
 
-    val ALL = listOf(QEMU_RISCV, QEMU_ESP)
+    val ESP_EMU = EngineInfo(
+        id = "esp-emu",
+        displayName = "ESP-EMU",
+        version = "1.6.0",
+        description = "Espressif 官方 ESP-EMU：使用真实芯片 ROM 启动，支持 ESP32-S31 以及 ESP32-S3、C3/C5/C6、H2、P4。仅串口日志，无 VNC / 音频。",
+        assetName = "riscvforge-espemu-engine-arm64-v8a.zip",
+        repoUrl = "https://github.com/espressif/esp-emulator",
+        license = "Apache-2.0",
+        isEspEmu = true,
+        supportsAudio = false,
+        supportsBios = false,
+        supportsInitrd = false,
+        machines = listOf(
+            MachineInfo("esp32s31", "ESP32-S31 · 双核 RISC-V", "riscv32", "esp-emu", listOf("bin", "hex")),
+            MachineInfo("esp32s3", "ESP32-S3 · Xtensa LX7", "xtensa", "esp-emu", listOf("bin", "hex")),
+            MachineInfo("esp32", "ESP32 · Xtensa LX6", "xtensa", "esp-emu", listOf("bin", "hex")),
+            MachineInfo("esp32c3", "ESP32-C3 · RISC-V", "riscv32", "esp-emu", listOf("bin", "hex")),
+            MachineInfo("esp32c5", "ESP32-C5 · RISC-V", "riscv32", "esp-emu", listOf("bin", "hex")),
+            MachineInfo("esp32c6", "ESP32-C6 · RISC-V", "riscv32", "esp-emu", listOf("bin", "hex")),
+            MachineInfo("esp32h2", "ESP32-H2 · RISC-V", "riscv32", "esp-emu", listOf("bin", "hex")),
+            MachineInfo("esp32p4", "ESP32-P4 · RISC-V", "riscv32", "esp-emu", listOf("bin", "hex")),
+        ),
+        sizeMb = 8,
+    )
+
+    val ALL = listOf(QEMU_RISCV, QEMU_ESP, ESP_EMU)
     const val DEFAULT_ID = "qemu-riscv"
 
     fun byId(id: String): EngineInfo = ALL.firstOrNull { it.id == id } ?: QEMU_RISCV

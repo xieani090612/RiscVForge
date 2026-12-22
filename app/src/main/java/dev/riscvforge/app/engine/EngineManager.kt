@@ -42,7 +42,7 @@ class EngineManager(private val context: Context) {
 
     fun installedBinaries(id: String): List<String> =
         File(engineDir(id), "bin").listFiles()
-            ?.filter { it.isFile && it.name.startsWith("qemu-system-") && it.canExecute() }
+            ?.filter { it.isFile && it.canExecute() }
             ?.map { it.name } ?: emptyList()
 
     /** 从 assets 里的 zip 安装（APK 内置引擎时用）。 */
@@ -98,9 +98,8 @@ class EngineManager(private val context: Context) {
 
     private fun finalize(dir: File): File {
         val binDir = File(dir, "bin")
-        val bins = binDir.listFiles { f -> f.isFile && f.name.startsWith("qemu-system-") }
-            ?: emptyArray()
-        require(bins.isNotEmpty()) { "引擎包里没有 qemu-system-* 二进制" }
+        val bins = binDir.listFiles { f -> f.isFile } ?: emptyArray()
+        require(bins.isNotEmpty()) { "引擎包里没有 bin/ 可执行文件" }
         bins.forEach { it.setExecutable(true, false) }
         binDir.listFiles()?.forEach { it.setExecutable(true, false) }
         File(dir, ".installed").writeText(System.currentTimeMillis().toString())

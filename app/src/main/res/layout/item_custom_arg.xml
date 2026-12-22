@@ -31,5 +31,5 @@
         android:background="?attr/selectableItemBackgroundBorderless"
         android:contentDescription="删除"
         android:src="@drawable/ic_delete"
-        app:tint="?android:attr/textColorSecondary" />
+        app:tint="?attr/colorOnSurfaceVariant" />
 </LinearLayout>

@@ -85,7 +85,7 @@ class MainViewModel(private val ctx: Context) : ViewModel() {
             machine = m.id,
             arch = m.arch,
             cpu = defaultCpu(m.arch),
-            vncEnabled = !engine.isEsp,
+            vncEnabled = !engine.isEsp && !engine.isEspEmu,
             audioEnabled = false,
             serialToStdout = true,
         )
@@ -135,8 +135,8 @@ class MainViewModel(private val ctx: Context) : ViewModel() {
                 machine = m.id,
                 arch = m.arch,
                 cpu = defaultCpu(m.arch),
-                vncEnabled = if (engine.isEsp) false else cur.vncEnabled,
-                audioEnabled = if (engine.isEsp) false else cur.audioEnabled,
+                vncEnabled = if (engine.isEsp || engine.isEspEmu) false else cur.vncEnabled,
+                audioEnabled = if (engine.isEsp || engine.isEspEmu) false else cur.audioEnabled,
             )
         }
         refreshEngineState()
@@ -158,8 +158,8 @@ class MainViewModel(private val ctx: Context) : ViewModel() {
             machine = m.id,
             arch = m.arch,
             cpu = defaultCpu(m.arch),
-            vncEnabled = if (engine.isEsp) false else _config.value.vncEnabled,
-            audioEnabled = if (engine.isEsp) false else _config.value.audioEnabled,
+            vncEnabled = if (engine.isEsp || engine.isEspEmu) false else _config.value.vncEnabled,
+            audioEnabled = if (engine.isEsp || engine.isEspEmu) false else _config.value.audioEnabled,
         )
         refreshEngineState()
         _message.tryEmit(
@@ -259,6 +259,13 @@ class MainViewModel(private val ctx: Context) : ViewModel() {
         }
         val id = _selectedEngineId.value
         val engine = EngineCatalog.byId(id)
+        if (engine.isEspEmu) {
+            val fw = cfg.firmwarePath.lowercase()
+            if (!fw.endsWith(".bin") && !fw.endsWith(".hex")) {
+                _lastError.value = "ESP-EMU 需要合并后的 flash 镜像（.bin 或 .hex）"
+                return
+            }
+        }
         val bin = engines.binaryFor(id, cfg.machine, cfg.arch)
         if (bin == null) {
             _lastError.value = if (engines.isInstalled(id))

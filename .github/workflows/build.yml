@@ -201,10 +201,52 @@ jobs:
           path: engine/out/riscvforge-esp-engine-arm64-v8a.zip
           retention-days: 30
 
+  # ---------------------------------------------------------------- ESP-EMU 引擎
+  engine-emu:
+    name: 打包 ESP-EMU 引擎 (arm64)
+    if: ${{ !inputs.skip_engine }}
+    runs-on: ubuntu-24.04
+    env:
+      ESP_EMU_VERSION: '1.6.0'
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 下载并打包 ESP-EMU
+        run: |
+          mkdir -p /tmp/espemu engine/out/espemu-stage/bin engine/out/espemu-stage/share/esp-emu
+          wget -q --tries=3 --timeout=60 -O /tmp/esp-emu.tar.gz \
+            "https://github.com/espressif/esp-emulator/releases/download/v${{ env.ESP_EMU_VERSION }}/esp-emu-${{ env.ESP_EMU_VERSION }}-aarch64-unknown-linux-gnu.tar.gz"
+          tar xzf /tmp/esp-emu.tar.gz -C /tmp/espemu
+          cp "/tmp/espemu/esp-emu-${{ env.ESP_EMU_VERSION }}-aarch64-unknown-linux-gnu/esp-emu" \
+            engine/out/espemu-stage/bin/esp-emu
+          chmod +x engine/out/espemu-stage/bin/esp-emu
+          wget -q --tries=3 -O engine/out/espemu-stage/share/esp-emu/LICENSE \
+            "https://raw.githubusercontent.com/espressif/esp-emulator/main/LICENSE"
+          file engine/out/espemu-stage/bin/esp-emu
+          python3 - <<'PYZ'
+          import os, zipfile
+          stage = "engine/out/espemu-stage"
+          out = "engine/out/riscvforge-espemu-engine-arm64-v8a.zip"
+          with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
+              for root, _, files in os.walk(stage):
+                  for f in files:
+                      p = os.path.join(root, f)
+                      z.write(p, os.path.relpath(p, stage))
+          print("created", out)
+          PYZ
+          ls -lh engine/out/riscvforge-espemu-engine-arm64-v8a.zip
+
+      - name: 上传 ESP-EMU 引擎
+        uses: actions/upload-artifact@v4
+        with:
+          name: engine-emu-arm64
+          path: engine/out/riscvforge-espemu-engine-arm64-v8a.zip
+          retention-days: 30
+
   # ---------------------------------------------------------------- APK
   apk:
     name: 编译 APK
-    needs: [engine, engine-esp]
+    needs: [engine, engine-esp, engine-emu]
     if: ${{ always() && (needs.engine.result == 'success' || inputs.skip_engine) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -247,6 +289,14 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: engine-esp-arm64
+          path: app/src/main/assets/engine
+
+      - name: 下载 ESP-EMU 引擎产物（失败不阻塞 APK）
+        if: ${{ !inputs.skip_engine }}
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: engine-emu-arm64
           path: app/src/main/assets/engine
 
       - name: 缓存 Gradle
@@ -301,7 +351,7 @@ jobs:
   # ---------------------------------------------------------------- 发布
   release:
     name: 发布 Release
-    needs: [engine, engine-esp, apk]
+    needs: [engine, engine-esp, engine-emu, apk]
     if: ${{ startsWith(github.ref, 'refs/tags/v') && needs.apk.result == 'success' }}
     runs-on: ubuntu-24.04
     permissions:
@@ -320,6 +370,7 @@ jobs:
           files: |
             dist/engine-arm64/*.zip
             dist/engine-esp-arm64/*.zip
+            dist/engine-emu-arm64/*.zip
             dist/riscvforge-apk/*.apk
           generate_release_notes: true
           body: |
@@ -333,4 +384,5 @@ jobs:
             ### 引擎
             - QEMU ${{ env.QEMU_VERSION }}（riscv32 + riscv64 softmmu）
             - QEMU ESP32（Espressif 9.2.2，riscv32 + xtensa softmmu）
+            - ESP-EMU 1.6.0（含 ESP32-S31 等，真实 ROM 启动）
             - 已启用：VNC、virtio、wav 音频

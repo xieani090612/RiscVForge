@@ -4,11 +4,13 @@
     <item
         android:id="@+id/action_theme"
         android:icon="@drawable/ic_dark_mode"
+        android:iconTint="?attr/colorOnSurface"
         android:title="切换深浅色"
         app:showAsAction="always" />
     <item
         android:id="@+id/action_settings"
         android:icon="@drawable/ic_settings"
+        android:iconTint="?attr/colorOnSurface"
         android:title="@string/settings"
         app:showAsAction="always" />
 </menu>

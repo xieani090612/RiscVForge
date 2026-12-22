@@ -1,6 +1,7 @@
 package dev.riscvforge.app.ui
 
 import android.content.Intent
+import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.net.Uri
 import android.os.Bundle
@@ -16,6 +17,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.recyclerview.widget.LinearLayoutManager
+import com.google.android.material.color.MaterialColors
 import com.google.android.material.snackbar.Snackbar
 import com.google.android.material.tabs.TabLayout
 import dev.riscvforge.app.R
@@ -169,7 +171,7 @@ class MainActivity : AppCompatActivity() {
         val current = engines.indexOfFirst { it.id == vm.selectedEngineId.value }
         val labels = engines.map { e ->
             val status = if (vm.isEngineInstalled(e.id)) "已安装" else "未安装"
-            "${e.displayName} · ${e.version}（$status）\n${e.description}"
+            "${e.displayName} · ${e.version}（$status）"
         }.toTypedArray()
 
         AlertDialog.Builder(this)
@@ -241,9 +243,13 @@ class MainActivity : AppCompatActivity() {
     private fun updateThemeIcon() {
         val night = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
             Configuration.UI_MODE_NIGHT_YES
-        b.toolbar.menu.findItem(R.id.action_theme)?.setIcon(
-            if (night) R.drawable.ic_light_mode else R.drawable.ic_dark_mode
-        )
+        val themeItem = b.toolbar.menu.findItem(R.id.action_theme)
+        themeItem?.setIcon(if (night) R.drawable.ic_light_mode else R.drawable.ic_dark_mode)
+        // 菜单图标跟随明暗主题着色，避免暗色模式下黑图标看不见
+        val color = MaterialColors.getColor(b.toolbar, com.google.android.material.R.attr.colorOnSurface)
+        listOf(R.id.action_theme, R.id.action_settings).forEach { id ->
+            b.toolbar.menu.findItem(id)?.iconTintList = ColorStateList.valueOf(color)
+        }
     }
 
     /** 把输入框的值写回配置，再启动。 */

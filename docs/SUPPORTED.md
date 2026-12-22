@@ -1,6 +1,6 @@
 # 支持的固件与设备
 
-本文档描述 RiscVForge v0.2.0 当前实际支持的引擎、机型、固件扩展名和外设。
+本文档描述 RiscVForge v0.3.0 当前实际支持的引擎、机型、固件扩展名和外设。
 所有机型列表来自实际构建产物 `qemu-system-*-M help`、`qemu-system-*-device help`。
 
 ## 1. 引擎与固件扩展名
@@ -9,6 +9,7 @@
 |---|---|---|---|---|
 | `qemu-riscv` | QEMU (RISC-V) | 11.1.4 | `.elf`、`.bin`、`.img` | `-kernel`（推荐 ELF）；BIOS/OpenSBI 用 `-bios`；initrd 用 `-initrd` |
 | `qemu-esp` | QEMU (ESP32 系列) | 9.2.2-20261109 | `.bin`（整片 flash 镜像）、`.elf` | `.bin` → `-drive file=…,if=mtd,format=raw`；`.elf` → `-kernel` |
+| `esp-emu` | ESP-EMU | 1.6.0 | `.bin`、`.hex`（合并后的 flash 镜像） | `esp-emu --chip <chip> --firmware <file>`（真实芯片 ROM 启动） |
 
 补充说明：
 
@@ -16,7 +17,10 @@
   由 QEMU 按机型默认地址加载，只有正确链接地址的镜像才能跑。
   `.img` 一般指磁盘/initrd 镜像，除非你明确知道怎么传，否则建议用 ELF。
   可选的 BIOS/OpenSBI 为 `.bin`，initrd 为 `.img`/`.cpio`/`.gz`。
-- **ESP32 系列**：只区分 `.bin`（flash 镜像）和其余（按 ELF 处理）。
+- **ESP-EMU**：只接受合并后的 flash 镜像 `.bin` 或 Intel HEX `.hex`（如 ESP-IDF 的
+  `idf.py merge-bin` 产物）。传入 `.elf` 会被拒绝并提示；不支持 `.elf`、
+  BIOS、initrd、VNC、音频。固件格式由 esp-emu 自动识别。
+- **ESP32 系列（QEMU）**：只区分 `.bin`（flash 镜像）和其余（按 ELF 处理）。
   ESP32 不支持 `-bios`、`-initrd`、`-append`、`-cpu`、`-m`、`-smp`。
 - 所有文件都先复制到 App 私有目录 `files/firmware/`，文件名中的 `/`、`\`
   会被替换成 `_`，最长 120 字符。
@@ -82,16 +86,43 @@ App 的下拉列表内置了常用项：
 | `esp32h4` | RISC-V | riscv32 | qemu-system-riscv32 |
 | `esp32p4` | RISC-V | riscv32 | qemu-system-riscv32 |
 
-**当前 ESP32 引擎不支持的芯片**（Espressif QEMU 分支里没有对应 machine）：
+**当前 QEMU (ESP32 系列) 引擎不支持的芯片**（Espressif QEMU 分支里没有对应 machine）：
 
 - ESP32-C2
 - ESP32-S2
-- ESP32-E2（及 ESP32-C2 等）
+- ESP32-E22
+- ESP32-S31（QEMU 分支没有该机型，改由下面的 ESP-EMU 引擎支持）
 
-因此这些芯片的固件目前无法通过 App 运行；选择引擎时会明确标记其支持的芯片。
-
-ESP32 引擎的模拟范围（UART、SPI flash、GPIO、定时器、RNG、AES/SHA、GDMA 等）
+ESP32 QEMU 引擎的模拟范围（UART、SPI flash、GPIO、定时器、RNG、AES/SHA、GDMA 等）
 取决于 Espressif QEMU 的实现；**WiFi、蓝牙、完整射频不模拟**。
+
+### 2.3 ESP-EMU 1.6.0（含 ESP32-S31）
+
+ESP-EMU 是 Espressif 官方模拟器，使用真实芯片 ROM 启动固件，
+因此支持 QEMU 还没有的 **ESP32-S31**，也支持其他已模拟芯片：
+
+| 芯片 | CPU | 已支持 |
+|---|---|---|
+| `esp32s31` | RV32IMAFC 双核 + LP 核 | ✅（本版本重点） |
+| `esp32s3` | Xtensa LX7 双核 | ✅ |
+| `esp32` | Xtensa LX6 双核 | ✅ |
+| `esp32c3` | RV32IMC | ✅ |
+| `esp32c5` | RV32IMAC | ✅ |
+| `esp32c6` | RV32IMAC + LP 核 | ✅ |
+| `esp32h2` | RV32IMAC | ✅ |
+| `esp32p4` | RV32IMAFC 双核 | ✅ |
+
+ESP-EMU 引擎：
+
+- 只输出串口日志（`--chip <chip> --firmware <file>`），**没有 VNC 画面和音频**
+- 支持真实 ROM、Wi-Fi/蓝牙等模拟（具体取决于 esp-emu 自身能力）
+- 不是 QEMU，命令行选项也不同；App 会把「高级参数 / 自定义参数」原样追加给 esp-emu，
+  例如 `--net user`、`--timeout 5s`、`--uart-tcp 127.0.0.1:5555`
+- 运行 S31 固件：在 ESP-IDF 里 `idf.py set-target esp32s31 && idf.py build && idf.py merge-bin`，
+  选择 ESP-EMU 引擎、机型 `esp32s31`，导入合并后的 `.bin`
+
+ESP-EMU 由 Espressif 以 Apache-2.0 发布，本项目仅下载并原样打包其官方 aarch64 Linux
+静态二进制。
 
 ## 3. 支持的外设
 
@@ -157,6 +188,8 @@ PCI 设备（`*-pci`、`e1000` 等）要求机型带 PCI 总线，例如 `virt`�
 - 如果填了非法参数，启动时的报错会出现在日志中。
 - 设备是否可用取决于机型与引擎版本；ESP32 机型可用的设备远少于 `virt`，
   请参考 Espressif QEMU 文档。
+- **仅 QEMU 引擎**接受 `-device` / `-drive` 等 QEMU 参数；ESP-EMU 引擎的
+  自定义参数是 esp-emu 自己的选项（如 `--net user`），不要把 QEMU 参数填给它。
 
 ## 4. 限制
 

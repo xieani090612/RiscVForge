@@ -129,11 +129,17 @@ class SettingsActivity : AppCompatActivity() {
         }
         b.qemuBtnDelete.setOnClickListener { confirmDelete(EngineCatalog.QEMU_RISCV) }
         b.espBtnDelete.setOnClickListener { confirmDelete(EngineCatalog.QEMU_ESP) }
+        b.emuBtnInstall.setOnClickListener {
+            installEngine(EngineCatalog.ESP_EMU, b.emuProgress, b.emuStatus, b.emuBtnInstall)
+        }
+        b.emuBtnDefault.setOnClickListener { setDefault(EngineCatalog.ESP_EMU) }
+        b.emuBtnDelete.setOnClickListener { confirmDelete(EngineCatalog.ESP_EMU) }
     }
 
     private fun refreshEngineStatus() {
         bindEngineStatus(EngineCatalog.QEMU_RISCV, b.qemuStatus, b.qemuBtnInstall, b.qemuBtnDefault, b.qemuBtnDelete)
         bindEngineStatus(EngineCatalog.QEMU_ESP, b.espStatus, b.espBtnInstall, b.espBtnDefault, b.espBtnDelete)
+        bindEngineStatus(EngineCatalog.ESP_EMU, b.emuStatus, b.emuBtnInstall, b.emuBtnDefault, b.emuBtnDelete)
     }
 
     private fun bindEngineStatus(
@@ -180,6 +186,7 @@ class SettingsActivity : AppCompatActivity() {
         installBtn.isEnabled = false
         b.qemuBtnInstall.isEnabled = false
         b.espBtnInstall.isEnabled = false
+        b.emuBtnInstall.isEnabled = false
         toast("开始下载 ${engine.displayName}")
         lifecycleScope.launch {
             val r = engines.downloadAndInstall(engine.id, url) { pct ->
@@ -239,6 +246,7 @@ class SettingsActivity : AppCompatActivity() {
                         "https://fonts.google.com/icons\n" +
                         "AndroidX 库（Apache-2.0）\n" +
                         "QEMU：GPL-2.0（含 Espressif QEMU 分支 GPL-2.0）\n" +
+                        "ESP-EMU：Apache-2.0（Espressif）\n" +
                         "OpenSBI（BSD-2-Clause）\n\n" +
                         "本应用不含任何需要付费授权的素材。"
                 )
