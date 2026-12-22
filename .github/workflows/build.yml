@@ -178,6 +178,16 @@ jobs:
           chmod +x engine/build-android.sh
           ./engine/build-android.sh "$PWD/engine/out"
 
+      - name: 保存依赖与源码缓存（失败也保存，加速下次重试）
+        if: always()
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            work/deps
+            work/qemu-esp_develop_9.2.2_20261109-src.tar.xz
+          key: deps-espressif-${{ hashFiles('engine/build-deps.sh', 'engine/patch-glib-iconv.py') }}
+
       - name: 检查产物
         run: |
           ls -lh engine/out/

@@ -35,3 +35,26 @@ else:
         print("patched backends/meson.build (skip hostmem-shm on Android)")
     else:
         print("hostmem-shm pattern not found")
+
+# Espressif QEMU 9.2.2 的 meson.build 在 --disable-slirp 时仍无条件
+# declare_dependency，导致 net/slirp.c 被编译、缺 libslirp.h 报错。
+top = root / "meson.build"
+if top.exists():
+    ts = top.read_text(encoding="utf-8")
+    old_slirp = """  slirp = declare_dependency(dependencies: [slirp_dep],
+                          compile_args: slirp_cflags,
+                          version: slirp_dep.version())"""
+    if "RiscVForge: slirp guard" in ts:
+        print("slirp guard already applied")
+    elif old_slirp in ts:
+        new_slirp = """  # RiscVForge: slirp guard
+  if slirp_dep.found()
+    slirp = declare_dependency(dependencies: [slirp_dep],
+                            compile_args: slirp_cflags,
+                            version: slirp_dep.version())
+  endif"""
+        ts = ts.replace(old_slirp, new_slirp, 1)
+        top.write_text(ts, encoding="utf-8")
+        print("patched meson.build (slirp guard)")
+    else:
+        print("slirp pattern not found")
