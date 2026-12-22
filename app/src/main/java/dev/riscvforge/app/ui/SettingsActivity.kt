@@ -10,6 +10,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.lifecycleScope
+import dev.riscvforge.app.R
 import dev.riscvforge.app.databinding.ActivitySettingsBinding
 import dev.riscvforge.app.engine.DownloadSources
 import dev.riscvforge.app.engine.EngineCatalog

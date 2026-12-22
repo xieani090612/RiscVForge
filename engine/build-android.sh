@@ -230,11 +230,12 @@ fi
 # QEMU 需要 glib / pixman / libpng / libjpeg / libfdt，这些在 Android NDK 里没有，
 # 必须先交叉编译。产物装到 $WORK/deps，QEMU configure 时用 PKG_CONFIG_PATH 指过去。
 DEPS_PREFIX="$WORK/deps"
-if [[ ! -f "$DEPS_PREFIX/lib/libglib-2.0.a" ]]; then
+if [[ ! -f "$DEPS_PREFIX/lib/libglib-2.0.a" ]] || \
+   { [[ "$QEMU_FLAVOR" == "espressif" ]] && [[ ! -f "$DEPS_PREFIX/lib/libgcrypt.a" ]]; }; then
     log "交叉编译依赖库（glib / pixman / libpng / libjpeg / dtc）"
     log "这一步约 10-15 分钟"
     SRC_DIR="$WORK/dl" BUILD_DIR="$WORK/depsbuild" PREFIX="$DEPS_PREFIX" \
-    ABI="$ABI" API="$API" JOBS="$JOBS" ANDROID_NDK="$ANDROID_NDK" \
+    ABI="$ABI" API="$API" JOBS="$JOBS" ANDROID_NDK="$ANDROID_NDK" QEMU_FLAVOR="$QEMU_FLAVOR" \
         "$SCRIPT_DIR/build-deps.sh" all \
         || die "依赖库编译失败"
 else

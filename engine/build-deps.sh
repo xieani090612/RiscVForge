@@ -341,8 +341,61 @@ EOF
     log "glib 完成"
 }
 
+
+# ---------------------------------------------------------------- libgpg-error / libgcrypt
+# Espressif QEMU 的 ESP32 flash encryption 设备（hw/misc/esp32_flash_enc.c）依赖 libgcrypt；
+# libgcrypt 又依赖 libgpg-error。只在 QEMU_FLAVOR=espressif 时需要。
+build_gpg_error() {
+    local ver=1.50
+    local tarball="libgpg-error-$ver.tar.bz2"
+    [[ -f "$PREFIX/lib/libgpg-error.a" ]] && { log "libgpg-error 已存在，跳过"; return; }
+    fetch "$tarball" \
+        "https://gnupg.org/ftp/gcrypt/libgpg-error/$tarball" \
+        "https://mirrors.dotsrc.org/gcrypt/libgpg-error/$tarball"
+    local b="$BUILD_DIR/gpg-error"; rm -rf "$b"; mkdir -p "$b"
+    tar xf "$SRC_DIR/$tarball" -C "$b" --strip-components=1
+    ( cd "$b"
+      ./configure --host="$TRIPLE" --prefix="$PREFIX" \
+        --disable-shared --enable-static --disable-doc --disable-nls \
+        --disable-languages --disable-tests \
+        > "$BUILD_DIR/gpg-error-conf.log" 2>&1 \
+        || { echo "--- libgpg-error configure 失败 ---"; tail -30 "$BUILD_DIR/gpg-error-conf.log"; exit 1; }
+      make -j"$JOBS" > "$BUILD_DIR/gpg-error-make.log" 2>&1 \
+        || { echo "--- libgpg-error make 失败 ---"; tail -30 "$BUILD_DIR/gpg-error-make.log"; exit 1; }
+      make install >/dev/null
+    ) || die "libgpg-error 编译失败"
+    [[ -f "$PREFIX/lib/libgpg-error.a" ]] || die "libgpg-error 编译后没有 libgpg-error.a"
+    log "libgpg-error 完成"
+}
+
+build_gcrypt() {
+    local ver=1.11.0
+    local tarball="libgcrypt-$ver.tar.bz2"
+    [[ -f "$PREFIX/lib/libgcrypt.a" ]] && { log "libgcrypt 已存在，跳过"; return; }
+    fetch "$tarball" \
+        "https://gnupg.org/ftp/gcrypt/libgcrypt/$tarball" \
+        "https://mirrors.dotsrc.org/gcrypt/libgcrypt/$tarball"
+    local b="$BUILD_DIR/gcrypt"; rm -rf "$b"; mkdir -p "$b"
+    tar xf "$SRC_DIR/$tarball" -C "$b" --strip-components=1
+    ( cd "$b"
+      ./configure --host="$TRIPLE" --prefix="$PREFIX" \
+        --disable-shared --enable-static --disable-doc \
+        --disable-tests --disable-asm \
+        --with-libgpg-error-prefix="$PREFIX" \
+        > "$BUILD_DIR/gcrypt-conf.log" 2>&1 \
+        || { echo "--- libgcrypt configure 失败 ---"; tail -30 "$BUILD_DIR/gcrypt-conf.log"; exit 1; }
+      make -j"$JOBS" > "$BUILD_DIR/gcrypt-make.log" 2>&1 \
+        || { echo "--- libgcrypt make 失败 ---"; tail -30 "$BUILD_DIR/gcrypt-make.log"; exit 1; }
+      make install >/dev/null
+    ) || die "libgcrypt 编译失败"
+    [[ -f "$PREFIX/lib/libgcrypt.a" ]] || die "libgcrypt 编译后没有 libgcrypt.a"
+    log "libgcrypt 完成"
+}
+
 # ---------------------------------------------------------------- 主流程
 case "${1:-all}" in
+    gpg-error) build_gpg_error ;;
+    gcrypt)    build_gcrypt ;;
     dtc)    build_dtc ;;
     pixman) build_pixman ;;
     png)    build_libpng ;;
@@ -356,6 +409,10 @@ case "${1:-all}" in
         build_jpeg
         build_pcre2
         build_glib
+        if [[ "${QEMU_FLAVOR:-upstream}" == "espressif" ]]; then
+            build_gpg_error
+            build_gcrypt
+        fi
         ;;
     *) die "未知目标: $1" ;;
 esac

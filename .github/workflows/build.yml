@@ -68,6 +68,12 @@ jobs:
           echo "ANDROID_NDK=${{ runner.temp }}/ndk/android-ndk-$NDK_VER" >> $GITHUB_ENV
           echo "NDK 就绪: ${{ runner.temp }}/ndk/android-ndk-$NDK_VER"
 
+      - name: 缓存依赖库
+        uses: actions/cache@v4
+        with:
+          path: engine/work/deps
+          key: deps-upstream-${{ hashFiles('engine/build-deps.sh', 'engine/patch-glib-iconv.py') }}
+
       - name: 缓存编译结果
         id: engine-cache
         uses: actions/cache@v4
@@ -144,6 +150,12 @@ jobs:
           NDK_VER=r27b
           echo "ANDROID_NDK=${{ runner.temp }}/ndk/android-ndk-$NDK_VER" >> $GITHUB_ENV
           echo "NDK 就绪: ${{ runner.temp }}/ndk/android-ndk-$NDK_VER"
+
+      - name: 缓存依赖库
+        uses: actions/cache@v4
+        with:
+          path: engine/work/deps
+          key: deps-espressif-${{ hashFiles('engine/build-deps.sh', 'engine/patch-glib-iconv.py') }}
 
       - name: 缓存编译结果
         id: engine-cache
