@@ -102,7 +102,7 @@ object McpServer {
                     if (n < 0) break
                     read += n
                 }
-                String(buf, 0, read, Charsets.UTF_8)
+                String(buf, 0, read)
             } else ""
 
             if (path != "/mcp") {

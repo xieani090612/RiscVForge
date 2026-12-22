@@ -1,6 +1,5 @@
 package dev.riscvforge.app.mcp
 
-import dev.riscvforge.app.RiscVForgeApp
 import dev.riscvforge.app.engine.EngineCatalog
 import dev.riscvforge.app.engine.RunState
 import dev.riscvforge.app.ui.MainViewModel
@@ -10,7 +9,15 @@ import org.json.JSONObject
 /** MCP 工具定义与执行。所有工具经由当前活跃的 MainViewModel 操作模拟器。 */
 object McpTools {
 
+    /** 由 RiscVForgeApp.onCreate 注入，供 list_firmware / start_emulation 定位固件目录。 */
+    @Volatile var appContext: android.content.Context? = null
+
     private fun vm(): MainViewModel? = MainViewModel.instance
+
+    private fun filesDir(): java.io.File {
+        val ctx = appContext ?: throw IllegalStateException("App 尚未初始化")
+        return ctx.filesDir
+    }
 
     private fun text(s: String): JSONObject =
         JSONObject().put("type", "text").put("text", s)
@@ -115,7 +122,7 @@ object McpTools {
         }
 
     private fun listFirmware(): String {
-        val dir = java.io.File(RiscVForgeApp.app().filesDir, "firmware")
+        val dir = java.io.File(filesDir(), "firmware")
         val files = dir.listFiles()?.filter { it.isFile } ?: emptyList()
         return if (files.isEmpty()) "(空，先在 App 里导入固件)"
         else files.joinToString("\n") { "${it.name}  ${it.length() / 1024}KB" }
@@ -124,7 +131,7 @@ object McpTools {
     private fun startEmulation(vm: MainViewModel, args: JSONObject): String {
         val fwName = args.optString("firmwareName", "")
         if (fwName.isNotBlank()) {
-            val f = java.io.File(RiscVForgeApp.app().filesDir, "firmware/$fwName")
+            val f = java.io.File(filesDir(), "firmware/$fwName")
             if (!f.exists()) return "固件不存在: $fwName（用 list_firmware 查看）"
             vm.updateConfig { it.copy(firmwarePath = f.absolutePath) }
         }
