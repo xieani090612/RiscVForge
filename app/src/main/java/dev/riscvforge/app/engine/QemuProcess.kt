@@ -206,7 +206,7 @@ class QemuProcess(private val context: Context) {
 
             val p = pb.start()
             process = p
-            _state.value = RunState.Running(pid = p.pid(), startedAt = startedAt)
+            _state.value = RunState.Running(pid = processPid(p), startedAt = startedAt)
 
             // 异步读日志
             readerThread = Thread {
@@ -220,6 +220,12 @@ class QemuProcess(private val context: Context) {
             }.apply { isDaemon = true; start() }
         }
     }
+
+    /** Process.pid() 需要 API 24+ / Java 9，Android 的 android.jar stub 里没有，用反射拿。 */
+    private fun processPid(p: Process): Long = runCatching {
+        val m = Process::class.java.getMethod("pid")
+        (m.invoke(p) as Number).toLong()
+    }.getOrElse { -1L }
 
     private fun emit(line: String) {
         _logLines.value = (_logLines.value + line).takeLast(MAX_LOG_LINES)

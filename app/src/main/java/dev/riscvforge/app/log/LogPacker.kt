@@ -19,8 +19,8 @@ import java.util.zip.ZipOutputStream
  * 包内容：
  *   console.log          串口 + QEMU 全部输出
  *   meta.txt             设备信息、引擎版本、完整命令行、退出码
- *   session/*.png        （若有）画面截图
- *   audio/*.wav          （若有）音频录制
+ *   session  目录下的 png 截图（若有）
+ *   audio  目录下的 wav 录音（若有）
  */
 class LogPacker(private val context: Context) {
 
