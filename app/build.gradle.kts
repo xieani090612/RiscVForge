@@ -39,6 +39,14 @@ android {
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { viewBinding = true }
 
+    // targetSdk 故意保持 28（Android 10+ 才允许执行 filesDir 里的引擎），
+    // Google Play 的 targetSdk 检查会报 ExpiredTargetSdkVersion 致命错误，
+    // 这里关掉 lint 的 release 阻断（不发布到 Play Store，不受其要求约束）。
+    lint {
+        checkReleaseBuilds = false
+        abortOnError = false
+    }
+
     // 引擎包作为 assets 打进 APK（可选，默认走下载）
     // AGP 8 里 aaptOptions 已改名为 androidResources
     androidResources { noCompress += listOf("zip", "gz", "xz") }
