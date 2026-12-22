@@ -255,6 +255,10 @@ SYSROOT="$TOOLCHAIN/sysroot"
 
 CFLAGS_EXTRA="-O2 -fPIC -I$DEPS_PREFIX/include"
 LDFLAGS_EXTRA="-L$DEPS_PREFIX/lib"
+# libgcrypt 是静态库，链接时需要它的依赖 libgpg-error（pkg-config 不会自动带出）
+if [[ "$QEMU_FLAVOR" == "espressif" && -f "$DEPS_PREFIX/lib/libgpg-error.a" ]]; then
+    LDFLAGS_EXTRA="$LDFLAGS_EXTRA -lgpg-error"
+fi
 if [[ "$ABI" == "arm64-v8a" && -f "$WORK/_lib/libandroid-setjmp.a" ]]; then
     LDFLAGS_EXTRA="$LDFLAGS_EXTRA -L$WORK/_lib -l:libandroid-setjmp.a"
 fi
