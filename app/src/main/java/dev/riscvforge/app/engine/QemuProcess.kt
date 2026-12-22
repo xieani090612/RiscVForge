@@ -408,6 +408,18 @@ class QemuProcess(private val context: Context) {
         process = null
     }
 
+    /** 向固件控制台（stdin）写入文本；返回是否成功。 */
+    fun sendConsoleInput(text: String): Boolean {
+        val p = process ?: return false
+        if (!p.isAlive) return false
+        return runCatching {
+            val out = text.let { if (it.endsWith("\n")) it else "$it\n" }
+            p.outputStream.write(out.toByteArray(Charsets.UTF_8))
+            p.outputStream.flush()
+            true
+        }.getOrDefault(false)
+    }
+
     fun isRunning(): Boolean = process?.isAlive == true
 
     companion object {

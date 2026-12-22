@@ -12,6 +12,7 @@ import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.lifecycleScope
 import dev.riscvforge.app.R
 import dev.riscvforge.app.databinding.ActivitySettingsBinding
+import dev.riscvforge.app.mcp.McpServer
 import dev.riscvforge.app.engine.DownloadSources
 import dev.riscvforge.app.engine.EngineCatalog
 import dev.riscvforge.app.engine.EngineInfo
@@ -37,6 +38,7 @@ class SettingsActivity : AppCompatActivity() {
         b.toolbar.setNavigationOnClickListener { finish() }
 
         setupTheme()
+        setupMcp()
         setupDownloadSource()
         setupEngines()
         setupAbout()
@@ -46,6 +48,7 @@ class SettingsActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         refreshEngineStatus()
+        refreshMcpStatus()
     }
 
     // ------------------------------------------------------------ 外观
@@ -73,6 +76,34 @@ class SettingsActivity : AppCompatActivity() {
                 }
             )
         }
+    }
+
+    // ------------------------------------------------------------ MCP
+    private fun setupMcp() {
+        b.mcpEnabled.isChecked = settings.mcpEnabled
+        b.mcpPort.setText(settings.mcpPort.toString())
+        b.mcpToken.setText(settings.mcpToken)
+        b.mcpLan.isChecked = settings.mcpAllowLan
+        refreshMcpStatus()
+
+        b.mcpApply.setOnClickListener {
+            val port = b.mcpPort.text?.toString()?.toIntOrNull() ?: settings.mcpPort
+            settings.mcpEnabled = b.mcpEnabled.isChecked
+            settings.mcpPort = port.coerceIn(1024, 65535)
+            settings.mcpToken = b.mcpToken.text?.toString()?.trim().orEmpty()
+            settings.mcpAllowLan = b.mcpLan.isChecked
+            McpServer.restart(settings)
+            refreshMcpStatus()
+            toast("MCP 设置已应用")
+        }
+    }
+
+    private fun refreshMcpStatus() {
+        b.mcpStatus.text = if (McpServer.isRunning) {
+            val host = if (settings.mcpAllowLan) "0.0.0.0" else "127.0.0.1"
+            "运行中：http://$host:${settings.mcpPort}/mcp" +
+                (if (settings.mcpToken.isNotBlank()) "（需 Token）" else "")
+        } else "未运行"
     }
 
     // ------------------------------------------------------------ 下载源

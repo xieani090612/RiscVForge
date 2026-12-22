@@ -2,6 +2,7 @@ package dev.riscvforge.app
 
 import android.app.Application
 import androidx.appcompat.app.AppCompatDelegate
+import dev.riscvforge.app.mcp.McpServer
 import dev.riscvforge.app.settings.SettingsStore
 
 /** 应用入口：按设置应用明暗主题。 */
@@ -9,6 +10,7 @@ class RiscVForgeApp : Application() {
     override fun onCreate() {
         super.onCreate()
         applyTheme(SettingsStore(this))
+        McpServer.restart(SettingsStore(this))
     }
 
     companion object {

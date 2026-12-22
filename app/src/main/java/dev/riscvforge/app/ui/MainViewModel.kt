@@ -33,6 +33,15 @@ import java.io.File
 
 class MainViewModel(private val ctx: Context) : ViewModel() {
 
+    init { instance = this }
+
+    companion object {
+        /** MCP 服务器等外部调用方使用的当前活跃实例。 */
+        @Volatile
+        var instance: MainViewModel? = null
+            private set
+    }
+
     private val settings = SettingsStore(ctx)
     private val engines = EngineManager(ctx)
     private val qemu = QemuProcess(ctx)
@@ -405,6 +414,9 @@ class MainViewModel(private val ctx: Context) : ViewModel() {
         audio?.stop(); audio = null
     }
 
+    /** 供 MCP 等外部调用：向固件控制台发文本。 */
+    fun sendConsoleInput(text: String): Boolean = qemu.sendConsoleInput(text)
+
     fun stop() {
         viewModelScope.launch {
             qemu.stop()
@@ -436,6 +448,7 @@ class MainViewModel(private val ctx: Context) : ViewModel() {
 
     override fun onCleared() {
         super.onCleared()
+        if (instance === this) instance = null
         stopVnc()
         stopAudio()
     }

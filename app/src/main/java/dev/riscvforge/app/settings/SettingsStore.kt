@@ -35,6 +35,25 @@ class SettingsStore(context: Context) {
         get() = prefs.getBoolean(KEY_SHOW_ADVANCED, false)
         set(v) { prefs.edit().putBoolean(KEY_SHOW_ADVANCED, v).apply() }
 
+    // ---- MCP 服务器（供 Agent 连接） ----
+    var mcpEnabled: Boolean
+        get() = prefs.getBoolean(KEY_MCP_ENABLED, true)
+        set(v) { prefs.edit().putBoolean(KEY_MCP_ENABLED, v).apply() }
+
+    var mcpPort: Int
+        get() = prefs.getInt(KEY_MCP_PORT, 9330)
+        set(v) { prefs.edit().putInt(KEY_MCP_PORT, v).apply() }
+
+    /** 非空时要求 Authorization: Bearer <token> */
+    var mcpToken: String
+        get() = prefs.getString(KEY_MCP_TOKEN, "") ?: ""
+        set(v) { prefs.edit().putString(KEY_MCP_TOKEN, v).apply() }
+
+    /** true = 监听 0.0.0.0（局域网可达）；false = 仅 127.0.0.1 */
+    var mcpAllowLan: Boolean
+        get() = prefs.getBoolean(KEY_MCP_LAN, false)
+        set(v) { prefs.edit().putBoolean(KEY_MCP_LAN, v).apply() }
+
     /** 当前生效的下载源前缀（GitHub 官方返回空串）。 */
     fun effectiveSourcePrefix(): String {
         val source = DownloadSources.byId(downloadSourceId)
@@ -47,5 +66,9 @@ class SettingsStore(context: Context) {
         private const val KEY_CUSTOM_SOURCE = "custom_source_prefix"
         private const val KEY_ENGINE = "default_engine"
         private const val KEY_SHOW_ADVANCED = "show_advanced"
+        private const val KEY_MCP_ENABLED = "mcp_enabled"
+        private const val KEY_MCP_PORT = "mcp_port"
+        private const val KEY_MCP_TOKEN = "mcp_token"
+        private const val KEY_MCP_LAN = "mcp_allow_lan"
     }
 }
