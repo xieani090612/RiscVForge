@@ -247,6 +247,10 @@ binaryFor(engineId, machine, arch):
 - 不建议填会抢占 App 管理参数的选项（`-serial stdio`、`-display`、`-vnc` 等），
   若填写以用户自定义为准（追加在后，QEMU 可能报重复错）
 - 设备名必须在引擎的 `-device help` 中存在；文档 `docs/SUPPORTED.md` 给出常用列表
+- **JSON 导入**：高级参数页的「导入 JSON」按 `docs/PERIPHERALS_JSON.md`（v1）解析，
+  校验 `schema` / `engines` / `machines` / `args`，追加并去重，单个文件最多 64 条、
+  合并后总数最多 128 条；任何校验失败都不修改现有参数
+- JSON 参数只在本次进程内保存（参数预设持久化属于路线图功能）
 
 ## 10. 验收清单
 

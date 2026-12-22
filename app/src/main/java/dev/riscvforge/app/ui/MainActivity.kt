@@ -74,6 +74,13 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private val pickPeripheralJson = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        uri ?: return@registerForActivityResult
+        lifecycleScope.launch { vm.importPeripheralSpec(uri) }
+    }
+
     private fun queryName(uri: Uri): String? =
         contentResolver.query(uri, null, null, null, null)?.use { c ->
             val i = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
@@ -143,6 +150,7 @@ class MainActivity : AppCompatActivity() {
         btnChooseEngine.setOnClickListener { showEnginePicker() }
         btnInstallEngine.setOnClickListener { vm.installEngine(vm.selectedEngineId.value) }
         btnPickMachine.setOnClickListener { showMachinePicker() }
+        btnImportPeripherals.setOnClickListener { pickPeripheralJson.launch(arrayOf("*/*")) }
 
         btnExportLog.setOnClickListener {
             lifecycleScope.launch {

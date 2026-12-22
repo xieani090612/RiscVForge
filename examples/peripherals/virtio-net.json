@@ -1,0 +1,11 @@
+{
+  "schema": "riscvforge.peripherals.v1",
+  "name": "virtio-net + SSH 端口转发",
+  "description": "QEMU virt 机器：宿主 2222 -> guest 22，需固件支持 virtio-net",
+  "engines": ["qemu-riscv"],
+  "machines": ["virt"],
+  "args": [
+    { "flag": "-netdev", "value": "user,id=net0,hostfwd=tcp::2222-:22" },
+    { "flag": "-device", "value": "virtio-net-device,netdev=net0" }
+  ]
+}

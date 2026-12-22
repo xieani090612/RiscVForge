@@ -1,0 +1,9 @@
+{
+  "schema": "riscvforge.peripherals.v1",
+  "name": "ESP32-S31 用户态网络",
+  "engines": ["esp-emu"],
+  "machines": ["esp32s31"],
+  "args": [
+    { "flag": "--net", "value": "user" }
+  ]
+}

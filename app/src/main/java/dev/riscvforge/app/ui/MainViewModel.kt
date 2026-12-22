@@ -11,6 +11,8 @@ import dev.riscvforge.app.engine.EmulationService
 import dev.riscvforge.app.engine.EngineCatalog
 import dev.riscvforge.app.engine.EngineInfo
 import dev.riscvforge.app.engine.EngineManager
+import dev.riscvforge.app.engine.PeripheralSpec
+import dev.riscvforge.app.engine.PeripheralSpecParser
 import dev.riscvforge.app.engine.QemuProcess
 import dev.riscvforge.app.engine.RunConfig
 import dev.riscvforge.app.engine.RunState
@@ -25,6 +27,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
 import java.io.File
 
 class MainViewModel(private val ctx: Context) : ViewModel() {
@@ -243,6 +246,53 @@ class MainViewModel(private val ctx: Context) : ViewModel() {
             } ?: error("无法读取文件")
             dest
         }.getOrNull()
+    }
+
+    /** 导入外设 JSON（见 docs/PERIPHERALS_JSON.md），解析成功后追加到自定义参数并去重。 */
+    suspend fun importPeripheralSpec(uri: Uri): Result<PeripheralSpec> {
+        val result = withContext(Dispatchers.IO) {
+            runCatching {
+                val bytes = ctx.contentResolver.openInputStream(uri)?.use { ins ->
+                    val out = ByteArrayOutputStream()
+                    val buf = ByteArray(8192)
+                    var total = 0
+                    while (true) {
+                        val n = ins.read(buf)
+                        if (n < 0) break
+                        total += n
+                        if (total > PeripheralSpecParser.MAX_FILE_BYTES) {
+                            error("JSON 文件超过 ${PeripheralSpecParser.MAX_FILE_BYTES / 1024}KB")
+                        }
+                        out.write(buf, 0, n)
+                    }
+                    out.toByteArray()
+                } ?: error("无法读取 JSON 文件")
+
+                val spec = PeripheralSpecParser.parse(bytes.toString(Charsets.UTF_8))
+                val err = PeripheralSpecParser.compatibilityError(
+                    spec, _selectedEngineId.value, _config.value.machine
+                )
+                if (err != null) error(err)
+                spec
+            }
+        }
+        if (result.isFailure) {
+            val msg = result.exceptionOrNull()?.message ?: "未知错误"
+            _message.tryEmit("外设 JSON 导入失败：$msg")
+            return result
+        }
+        val spec = result.getOrThrow()
+        val before = _config.value.customArgs.size
+        val merged = (_config.value.customArgs + spec.args).distinct()
+        if (merged.size > PeripheralSpecParser.MAX_TOTAL_ARGS) {
+            val msg = "自定义参数总数不能超过 ${PeripheralSpecParser.MAX_TOTAL_ARGS} 条"
+            _message.tryEmit("外设 JSON 导入失败：$msg")
+            return Result.failure(IllegalArgumentException(msg))
+        }
+        _config.value = _config.value.copy(customArgs = merged)
+        refreshEngineState()
+        _message.tryEmit("已导入外设 JSON「${spec.name.ifBlank { "未命名" }}」，新增 ${merged.size - before} 条参数")
+        return result
     }
 
     fun updateConfig(block: (RunConfig) -> RunConfig) {
